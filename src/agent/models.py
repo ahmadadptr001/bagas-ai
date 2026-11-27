@@ -225,11 +225,10 @@ MODELS: dict[str, ModelSpec] = {
     # kini menanyakan keberadaan binary itu (atau OPENCODE_API_KEY untuk
     # jalur cadangan HTTP), bukan menuntut key.
     #
-    # Katalog di bawah adalah FALLBACK statis. Saat import, sinkron_model_
-    # opencode() mencoba `opencode models` (CLI) dan MENGGANTI daftar
-    # opencode/* dengan daftar hidup penyedia — persis yang tersedia di CLI,
-    # tanpa entri statis yang sudah tak muncul lagi. Bila CLI tak ada /
-    # perintah gagal, daftar statis ini dipakai apa adanya.
+    # Katalog di bawah adalah FALLBACK statis. Hasil sinkron `opencode models`
+    # terakhir dibaca dari cache disk saat import (instan, tanpa subprocess);
+    # sinkron hidup dijalankan saat /model dibuka. Bila CLI tak ada / cache
+    # belum ada, daftar statis ini dipakai apa adanya.
     #
     # api_style "responses" hanya dipertahankan untuk jalur CADANGAN HTTP;
     # jalur CLI mengabaikannya (opencode run yang memegang protokolnya).
@@ -437,6 +436,116 @@ def _hitung_ulang_katalog() -> None:
         DEFAULT_ID = MODELS[_AKTIF[0]].id
 
 
+# --- cache katalog opencode/* di disk ----------------------------------------
+# `opencode models` adalah subprocess yang butuh ~2 detik: CLI menyalakan
+# layanan lokalnya lebih dulu. Menjalankannya saat import membuat SETIAP
+# perintah — termasuk `bagas-ai version` — menunggu tanpa manfaat. Hasil
+# sinkron terakhir karena itu disimpan sebagai JSON kecil: import hanya
+# membacanya (instan), sedangkan CLI dijalankan saat /model dibuka.
+_CACHE_KATALOG = config.CONFIG_HOME / "opencode_models.json"
+
+# True begitu katalog pernah disinkronkan (dari cache disk atau CLI) di proses
+# ini. Saat masih False — pemasangan baru / upgrade sebelum /model pertama —
+# preferensi opencode/* yang belum ada di katalog statis dipertahankan lewat
+# spec sintetis, bukan diam-diam diganti model bawaan.
+_KATALOG_TERSINKRON = False
+
+
+def _muat_cache_katalog() -> tuple[list[str], dict[str, tuple[str, ...]]] | None:
+    """Baca cache katalog terakhir; None bila belum ada atau rusak."""
+    import json
+
+    try:
+        data = json.loads(_CACHE_KATALOG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    mentah = data.get("aliases")
+    if not isinstance(mentah, list):
+        return None
+    alias_hidup = [a for a in mentah
+                   if isinstance(a, str) and a and "/" not in a]
+    if not alias_hidup:
+        return None
+    variants: dict[str, tuple[str, ...]] = {}
+    mentah_var = data.get("variants")
+    if isinstance(mentah_var, dict):
+        for alias, levels in mentah_var.items():
+            if not isinstance(alias, str) or not isinstance(levels, list):
+                continue
+            variants[alias] = tuple(x for x in levels
+                                    if isinstance(x, str) and x)
+    return alias_hidup, variants
+
+
+def _simpan_cache_katalog(alias_hidup: list[str],
+                          variants: dict[str, tuple[str, ...]]) -> None:
+    """Simpan hasil sinkron agar startup berikutnya tak perlu subprocess."""
+    import json
+    import os
+
+    data = {
+        "versi": 1,
+        "aliases": list(alias_hidup),
+        "variants": {k: list(v) for k, v in variants.items()},
+    }
+    tmp = _CACHE_KATALOG.with_name(f".{_CACHE_KATALOG.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_CACHE_KATALOG)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def _terapkan_katalog(alias_hidup: list[str],
+                      variants: dict[str, tuple[str, ...]]) -> None:
+    """Ganti daftar opencode/* dengan daftar hidup (dari cache atau CLI)."""
+    # Urutan: model statis yang MASIH hidup dulu (mempertahankan big-pickle
+    # sebagai pilihan pertama), lalu model baru dari CLI, lalu entri web yang
+    # tetap ditunda. Label/catatan model yang sudah dikenal dipertahankan.
+    baru: dict[str, ModelSpec] = {}
+    for alias in alias_hidup:
+        dasar = _MODEL_STATIS.get(alias)
+        if dasar is not None and dasar.provider == "opencode":
+            baru[alias] = replace(dasar, ditunda=False)
+    for alias in alias_hidup:
+        if alias in baru:
+            continue
+        baru[alias] = ModelSpec(
+            id=f"opencode/{alias}",
+            label=f"{alias} (CLI)",
+            provider="opencode",
+            api_model=f"opencode/{alias}",
+            multimodal=False,
+            note="Via CLI opencode run — gratis tanpa API key",
+            max_tokens=16384,
+        )
+    for k, spec in _MODEL_STATIS.items():
+        if spec.provider != "opencode":
+            baru[k] = replace(spec, ditunda=(k in _DITUNDA))
+
+    for alias in alias_hidup:
+        _DITUNDA.discard(alias)
+    for alias, levels in variants.items():
+        if alias in baru and levels:
+            baru[alias] = replace(
+                baru[alias], effort_cli=True,
+                effort_levels=("default", *levels), effort_default="default",
+                effort_catatan="Varian dari katalog OpenCode untuk project ini.",
+            )
+        elif alias in baru:
+            baru[alias] = replace(baru[alias], effort_catatan=(
+                "OpenCode tidak menyediakan varian effort untuk model ini; "
+                "mode penalaran mengikuti bawaan model."))
+    MODELS.clear()
+    MODELS.update(baru)
+    _hitung_ulang_katalog()
+
+
 def sinkron_model_opencode(*, refresh: bool = False) -> list[str]:
     """Sinkron katalog opencode/* dari daftar hidup CLI `opencode models`.
 
@@ -448,8 +557,10 @@ def sinkron_model_opencode(*, refresh: bool = False) -> list[str]:
     dibuka.
 
     `refresh=True` menambah flag --refresh (paksa update cache models.dev);
-    bawaan memakai cache CLI supaya startup tetap cepat.
+    bawaan memakai cache CLI. Hasilnya juga ditulis ke cache disk bagas-ai
+    supaya startup berikutnya tak perlu menjalankan subprocess ini lagi.
     """
+    global _KATALOG_TERSINKRON
     import shutil
     import subprocess
 
@@ -482,54 +593,21 @@ def sinkron_model_opencode(*, refresh: bool = False) -> list[str]:
     if not alias_hidup:
         return []
 
-    # Urutan: model statis yang MASIH hidup dulu (mempertahankan big-pickle
-    # sebagai pilihan pertama), lalu model baru dari CLI, lalu entri web yang
-    # tetap ditunda. Label/catatan model yang sudah dikenal dipertahankan.
-    baru: dict[str, ModelSpec] = {}
-    for alias in alias_hidup:
-        dasar = _MODEL_STATIS.get(alias)
-        if dasar is not None and dasar.provider == "opencode":
-            baru[alias] = replace(dasar, ditunda=False)
-    for alias in alias_hidup:
-        if alias in baru:
-            continue
-        baru[alias] = ModelSpec(
-            id=f"opencode/{alias}",
-            label=f"{alias} (CLI)",
-            provider="opencode",
-            api_model=f"opencode/{alias}",
-            multimodal=False,
-            note="Via CLI opencode run — gratis tanpa API key",
-            max_tokens=16384,
-        )
-    for k, spec in _MODEL_STATIS.items():
-        if spec.provider != "opencode":
-            baru[k] = replace(spec, ditunda=(k in _DITUNDA))
-
-    for alias in alias_hidup:
-        _DITUNDA.discard(alias)
     from .opencode_catalog import model_variants
     variants = model_variants(config.PROJECT_ROOT)
-    for alias, levels in variants.items():
-        if alias in baru and levels:
-            baru[alias] = replace(
-                baru[alias], effort_cli=True,
-                effort_levels=("default", *levels), effort_default="default",
-                effort_catatan="Varian dari katalog OpenCode untuk project ini.",
-            )
-        elif alias in baru:
-            baru[alias] = replace(baru[alias], effort_catatan=(
-                "OpenCode tidak menyediakan varian effort untuk model ini; "
-                "mode penalaran mengikuti bawaan model."))
-    MODELS.clear()
-    MODELS.update(baru)
-    _hitung_ulang_katalog()
+    _terapkan_katalog(alias_hidup, variants)
+    _simpan_cache_katalog(alias_hidup, variants)
+    _KATALOG_TERSINKRON = True
     return alias_hidup
 
 
-# Sinkron SEKALI saat import (best-effort, pakai cache CLI). Tanpa CLI,
-# katalog statis di atas dipakai apa adanya.
-sinkron_model_opencode()
+# Terapkan cache terakhir saat import — instan, tanpa subprocess. Bila belum
+# ada cache (pemasangan baru), katalog statis di atas dipakai apa adanya
+# sampai `/model` menjalankan sinkron pertama.
+_cache_katalog = _muat_cache_katalog()
+if _cache_katalog is not None:
+    _terapkan_katalog(*_cache_katalog)
+    _KATALOG_TERSINKRON = True
 
 
 def _sebut_yang_bisa_dipakai() -> str:
@@ -671,6 +749,31 @@ def resolve(name: str) -> ModelSpec:
     return _pastikan_aktif(spec)
 
 
+def _spec_opencode_tersimpan(model_id: str) -> ModelSpec | None:
+    """Spec sintetis untuk preferensi opencode/* sebelum katalog disinkronkan.
+
+    Cache disk bisa belum ada (pemasangan baru atau upgrade dari versi yang
+    selalu menjalankan `opencode models` saat import). Tanpa ini, preferensi
+    ke model yang tidak ada di katalog statis akan diam-diam diganti model
+    bawaan. Setelah katalog tersinkron, ID yang tak ada di sana memang tak
+    dikenal dan tetap dipetakan ke bawaan.
+    """
+    if _KATALOG_TERSINKRON or not model_id.startswith("opencode/"):
+        return None
+    alias = model_id[len("opencode/"):]
+    if not alias or "/" in alias:
+        return None
+    return ModelSpec(
+        id=model_id,
+        label=f"{alias} (CLI)",
+        provider="opencode",
+        api_model=model_id,
+        multimodal=False,
+        note="Via CLI opencode run — gratis tanpa API key",
+        max_tokens=16384,
+    )
+
+
 def spec_for_id(model_id: str) -> ModelSpec:
     """ModelSpec dari ID tersimpan (prefs/.env).
 
@@ -681,10 +784,17 @@ def spec_for_id(model_id: str) -> ModelSpec:
     Model yang DITUNDA diperlakukan sama: preferensi lama yang menunjuk ke sana
     dialihkan ke bawaan. Kalau tidak, sesi berikutnya dimulai dengan model yang
     tak boleh dipilih, dan tiap /model justru menolak mengembalikannya.
+
+    Khusus opencode/* sebelum sinkron pertama: ID yang belum ada di katalog
+    statis dipertahankan (lihat _spec_opencode_tersimpan) supaya preferensi
+    pengguna tidak hilang hanya karena cache belum dibuat.
     """
     for spec in MODELS.values():
         if spec.id == model_id and spec.aktif:
             return spec
+    sintetis = _spec_opencode_tersimpan(model_id)
+    if sintetis is not None:
+        return sintetis
     return MODELS[_AKTIF[0]]
 
 
@@ -694,8 +804,10 @@ def is_known_id(model_id: str) -> bool:
     Model yang ditunda sengaja dijawab False: pemanggilnya (Agent.__init__)
     memakai ini untuk MENYIMPAN ULANG preferensi ke model hasil pemetaan —
     tanpa itu, peringatan yang sama muncul tiap kali bagas-ai dijalankan."""
-    return any(spec.id == model_id and spec.aktif
-               for spec in MODELS.values())
+    if any(spec.id == model_id and spec.aktif
+           for spec in MODELS.values()):
+        return True
+    return _spec_opencode_tersimpan(model_id) is not None
 
 
 # --- varian model SITUS (rombak /model & /effort) ---------------------------

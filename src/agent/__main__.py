@@ -385,27 +385,35 @@ def _cmd_add_dir(args: list[str]) -> None:
 # gerbang "isi API key dulu" sebelum chat/telegram/api boleh dijalankan.
 
 
-def _preload_with_bar() -> None:
-    """Bar loading BERTAHAP saat memuat pustaka berat — fase paling lambat (~1 dtk)
-    dari startup. Tiap pustaka diimpor satu per satu sambil bar terisi bertahap,
-    lalu impor CLI jadi instan (semua sudah ter-cache)."""
+def _preload_with_bar(legacy: bool = False) -> None:
+    """Bar loading BERTAHAP selama impor pustaka yang memang dibutuhkan.
+
+    Textual dan CLI lama memakai pustaka berbeda. Memuat keduanya di muka
+    hanya menambah waktu tunggu tanpa manfaat — dulu `ddgs`, `pyfiglet`,
+    `prompt_toolkit`, `ui.menu`, dan `cli` ikut dimuat bahkan saat chat
+    memakai Textual. Daftar langkah kini mengikuti antarmuka yang dibuka.
+    """
     if not sys.stdout or not sys.stdout.isatty():
         return
     import importlib
     import shutil
     pkg = __package__ or "agent"
-    steps = [
-        ("tampilan (rich)", "rich.console"),
-        ("live view", "rich.live"),
-        ("markdown", "rich.markdown"),
-        ("input terminal", "prompt_toolkit"),
-        ("menu interaktif", f"{pkg}.ui.menu"),
-        ("logo", "pyfiglet"),
-        ("pencarian web", "ddgs"),
-        ("inti agent", f"{pkg}.core"),
-        ("textual ui", f"{pkg}.interfaces.textual_app"),
-        ("antarmuka", f"{pkg}.interfaces.cli"),
-    ]
+    if legacy:
+        steps = [
+            ("tampilan (rich)", "rich.console"),
+            ("live view", "rich.live"),
+            ("markdown", "rich.markdown"),
+            ("input terminal", "prompt_toolkit"),
+            ("menu interaktif", f"{pkg}.ui.menu"),
+            ("inti agent", f"{pkg}.core"),
+            ("antarmuka", f"{pkg}.interfaces.cli"),
+        ]
+    else:
+        steps = [
+            ("tampilan (rich)", "rich.console"),
+            ("inti agent", f"{pkg}.core"),
+            ("textual ui", f"{pkg}.interfaces.textual_app"),
+        ]
     total = len(steps)
     cols = max(40, min(shutil.get_terminal_size((80, 24)).columns, 120))
     w = 22 if cols >= 70 else 12
@@ -481,7 +489,9 @@ def main() -> None:
         return
 
     if mode in ("chat", "cli"):
-        _preload_with_bar()  # bar loading BERTAHAP selama impor pustaka (~1 dtk)
+        # Bar loading BERTAHAP selama impor pustaka. Daftar langkah mengikuti
+        # antarmuka yang akan dipakai: Textual tak perlu prompt_toolkit/menu.
+        _preload_with_bar(legacy="--legacy" in flags)
         # --legacy memaksa CLI lama (prompt_toolkit + Rich Live)
         if "--legacy" in flags:
             from .interfaces.cli import main as run

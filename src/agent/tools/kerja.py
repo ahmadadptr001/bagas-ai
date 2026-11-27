@@ -28,12 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import config, projectindex, workspace
+from ..kata_tugas import kata_kunci as _kata_kunci
 from .base import tool
-
-# Kata tugas/isi umum yang BUKAN sasaran — dipakai sasaran() untuk mempertajam
-# peringkat. Disalin dari mcp_server supaya konsisten (satu sumber kebenaran
-# untuk perilaku "tepat sasaran").
-from ..mcp_server import _kata_kunci  # noqa: E402  (sama paket, lazy-aman)
 
 # --- worklog sesi ------------------------------------------------------------
 # Entri: {"ts": float, "nama": str, "args": str, "hasil": str}

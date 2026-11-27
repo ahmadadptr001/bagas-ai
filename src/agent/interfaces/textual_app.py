@@ -41,11 +41,6 @@ from .. import session as session_mod
 from ..session import Session
 from .. import config, workspace, longmem, models, prefs
 
-try:
-    from pyfiglet import Figlet
-except Exception:
-    Figlet = None
-
 if TYPE_CHECKING:
     from ..core import Agent
     from ..session import Session

@@ -23,34 +23,13 @@ tanpa SDK MCP terpasang; hanya perintah `bagas-ai mcp` yang membutuhkannya.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
 from . import config, projectindex, workspace
+from .kata_tugas import kata_kunci as _kata_kunci
 from .tools import search as _search
 from .tools.files import read_file as _read_file
-
-# --- kata tugas / pengisi yang BUKAN sasaran ---------------------------------
-# Diambil dari kalimat tugas, lalu dicocokkan ke nama berkas & simbol. Kata di
-# bawah ini hampir tak pernah menjadi target (kata kerja, kata sambung, isi
-# umum), jadi membuangnya membuat peringkat jauh lebih tajam. Ditulis lengkap,
-# bukan ditebak lewat stemming — bahasa Indonesia & Inggris sekaligus.
-_KATA_TUGAS = frozenset("""
-yang dan di ke dari untuk pada dengan agar supaya bisa dapat mau ingin harus
-sudah belum tidak jangan ini itu ada adalah akan juga lalu maka atau jika kalau
-karena tapi namun sementara saat ketika sehingga meski walau
-buat membuat bikin perbaiki memperbaiki betulkan ubah mengubah ganti tambah
-menambah hapus menghapus baca membaca tulis menulis cari mencari buka membuka
-jalankan menjalankan kerjakan selesaikan tolong saya aku kami kita kamu anda gue
-pakai memakai gunakan menggunakan lihat melihat tunjukkan kasih beri berikan
-kode file berkas fungsi tool error gagal benar salah cek periksa uji tes test
-fix add change remove update read write search open close make create delete
-refactor improve please the and for with that this from have has not are was
-were will would can could should your you our their what when where which why
-how about into over after before between out up down off on in at by to of is
-it its as or be been being do does did done need needs want wants
-""".split())
 
 # Sidik jari berkas tidak lagi dipakai (anti-baca-ulang dihapus).
 
@@ -110,12 +89,6 @@ def _resolusi(path: str) -> tuple[Path | None, str]:
 
 
 # --- sasaran: menetapkan berkas yang relevan untuk satu tugas -----------------
-def _kata_kunci(tugas: str) -> list[str]:
-    """Token 3+ karakter dari kalimat tugas, minus kata tugas/isi umum."""
-    toks = re.findall(r"[A-Za-z0-9_.-]+", (tugas or "").lower())
-    return [t for t in toks if len(t) >= 3 and t not in _KATA_TUGAS]
-
-
 def sasaran(tugas: str, max_hasil: int = 12) -> str:
     """TETAPKAN SASARAN untuk satu tugas: daftar berkas yang relevan beserta alasannya.
 

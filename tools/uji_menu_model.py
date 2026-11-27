@@ -39,6 +39,10 @@ async def tunggu(pilot, kondisi, maks=100, jeda=0.05,
 
 
 def cek_grup():
+    # Sinkron dulu — persis seperti _cmd_model saat /model dibuka. Katalog
+    # saat import kini dibaca dari cache disk (tanpa subprocess `opencode
+    # models`), jadi daftar hidup baru dipakai setelah sinkron eksplisit.
+    hidup = models.sinkron_model_opencode()
     grup = models.pilihan_model_grup()
     kategori = [k for k, _ in grup]
     assert kategori == ["OpenCode CLI — gratis, tanpa API key"], kategori
@@ -51,7 +55,6 @@ def cek_grup():
     assert "oxalpha" not in choices
     # Bila CLI tersedia, isi menu harus SAMA PERSIS dengan `opencode models`
     # (hanya provider opencode/*), bukan snapshot statis.
-    hidup = models.sinkron_model_opencode()
     if hidup:
         assert set(choices) == set(hidup), (choices, hidup)
         assert not ({"hy3-free", "mimo-v2.5-free"} & set(choices))
