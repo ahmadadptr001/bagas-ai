@@ -1,0 +1,15 @@
+# Dependensi training bagasai (Qwen3-8B, LoRA/QLoRA).
+# Di laptop CPU, pakai hanya untuk uji dataset/smoke test.
+# Training 8B yang sebenarnya: GPU 16 GB+ (Kaggle 2xT4 / Colab).
+torch>=2.4
+transformers>=4.51
+datasets>=3.0
+accelerate>=1.0
+peft>=0.13
+trl>=0.12
+bitsandbytes>=0.44; platform_system != "Darwin"
+safetensors>=0.4
+sentencepiece>=0.2
+pyyaml>=6
+psutil>=5.9
+huggingface_hub>=0.25

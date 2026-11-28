@@ -1,0 +1,372 @@
+#!/usr/bin/env python
+"""Latih adapter LoRA/QLoRA bagasai dari Qwen3-8B.
+
+Contoh:
+    python scripts/latih_lora.py --dry-run
+    python scripts/latih_lora.py --config configs/bagasai-lora.yaml
+
+Skrip ini tidak memuat model saat --dry-run. Training 8B membutuhkan GPU.
+"""
+from __future__ import annotations
+
+import argparse
+import inspect
+import os
+import sys
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+
+DEFAULTS = {
+    "base_model": "Qwen/Qwen3-8B",
+    "train_file": "output/dataset_train.jsonl",
+    "eval_file": "output/dataset_val.jsonl",
+    "output_dir": "output/bagasai-lora",
+    "max_seq_length": 1536,
+    "num_train_epochs": 3,
+    "per_device_train_batch_size": 1,
+    "gradient_accumulation_steps": 8,
+    "learning_rate": 2.0e-4,
+    "warmup_ratio": 0.03,
+    "lr_scheduler_type": "cosine",
+    "logging_steps": 5,
+    "save_strategy": "epoch",
+    "save_total_limit": 2,
+    "load_in_4bit": True,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "seed": 42,
+}
+
+
+def baca_yaml(path: Path) -> dict:
+    import yaml
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise SystemExit(f"Config harus objek YAML: {path}")
+    cfg = dict(DEFAULTS)
+    cfg.update(data)
+    return cfg
+
+
+def resolve(value) -> Path:
+    p = Path(str(value)).expanduser()
+    if p.is_absolute():
+        return p
+    if p.exists():
+        return p.resolve()
+    return (BASE / p).resolve()
+
+
+def hitung_baris(path: Path) -> int:
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+
+
+def buat_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        description="Latih adapter LoRA/QLoRA bagasai (Qwen3-8B).",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument("--config", type=Path, default=BASE / "configs" / "bagasai-lora.yaml")
+    p.add_argument("--base-model", default=None)
+    p.add_argument("--train-file", type=Path, default=None)
+    p.add_argument("--eval-file", type=Path, default=None)
+    p.add_argument("--output-dir", type=Path, default=None)
+    p.add_argument("--max-seq-length", type=int, default=None)
+    p.add_argument("--max-steps", type=int, default=-1)
+    p.add_argument("--epochs", type=float, default=None)
+    p.add_argument("--batch-size", type=int, default=None)
+    p.add_argument("--grad-accum", type=int, default=None)
+    p.add_argument("--learning-rate", type=float, default=None)
+    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--no-4bit", action="store_true", help="Matikan QLoRA 4-bit")
+    p.add_argument("--izinkan-cpu", action="store_true", help="Izinkan smoke test di CPU")
+    p.add_argument("--resume", nargs="?", const=True, default=None)
+    p.add_argument("--dry-run", action="store_true", help="Tampilkan rencana, tanpa memuat model")
+    return p
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, OSError):
+        pass
+
+    args = buat_parser().parse_args()
+    config_path = resolve(args.config)
+    if not config_path.is_file():
+        raise SystemExit(f"Config tidak ditemukan: {config_path}")
+    cfg = baca_yaml(config_path)
+
+    if args.base_model:
+        cfg["base_model"] = args.base_model
+    if args.train_file:
+        cfg["train_file"] = str(args.train_file)
+    if args.eval_file:
+        cfg["eval_file"] = str(args.eval_file)
+    if args.output_dir:
+        cfg["output_dir"] = str(args.output_dir)
+    if args.max_seq_length is not None:
+        cfg["max_seq_length"] = args.max_seq_length
+    if args.epochs is not None:
+        cfg["num_train_epochs"] = args.epochs
+    if args.batch_size is not None:
+        cfg["per_device_train_batch_size"] = args.batch_size
+    if args.grad_accum is not None:
+        cfg["gradient_accumulation_steps"] = args.grad_accum
+    if args.learning_rate is not None:
+        cfg["learning_rate"] = args.learning_rate
+    if args.seed is not None:
+        cfg["seed"] = args.seed
+    if args.no_4bit:
+        cfg["load_in_4bit"] = False
+
+    train_path = resolve(cfg["train_file"])
+    eval_path = resolve(cfg["eval_file"])
+    output_dir = resolve(cfg["output_dir"])
+    if not train_path.is_file():
+        raise SystemExit(f"Dataset train tidak ditemukan: {train_path}")
+    if not eval_path.is_file():
+        raise SystemExit(f"Dataset val tidak ditemukan: {eval_path}")
+
+    if args.dry_run:
+        print(f"[dry-run] config      : {config_path}")
+        print(f"[dry-run] base_model  : {cfg['base_model']}")
+        print(f"[dry-run] train       : {train_path} ({hitung_baris(train_path)} baris)")
+        print(f"[dry-run] eval        : {eval_path} ({hitung_baris(eval_path)} baris)")
+        print(f"[dry-run] output      : {output_dir}")
+        print(f"[dry-run] max_length  : {cfg['max_seq_length']}")
+        print(f"[dry-run] epochs      : {cfg['num_train_epochs']} (max_steps={args.max_steps})")
+        print(f"[dry-run] 4bit        : {cfg['load_in_4bit']}")
+        print("[dry-run] model tidak dimuat.")
+        return 0
+
+    return latih(cfg, args, train_path, eval_path, output_dir)
+
+
+def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) -> int:
+    import torch
+    import transformers
+    from datasets import load_dataset
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoTokenizer,
+        BitsAndBytesConfig,
+        TrainingArguments,
+    )
+    from trl import SFTTrainer
+
+    try:
+        from trl import SFTConfig
+    except ImportError:
+        SFTConfig = None
+
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    cuda = torch.cuda.is_available()
+    if not cuda and not args.izinkan_cpu:
+        raise SystemExit(
+            "CUDA tidak aktif. Training 8B harus di GPU. "
+            "Gunakan --izinkan-cpu hanya untuk smoke test model kecil."
+        )
+    if not cuda:
+        print("[!] CPU: training model 8B tidak realistis; ini hanya smoke test.")
+
+    use_4bit = bool(cfg["load_in_4bit"]) and cuda
+    if cfg["load_in_4bit"] and not cuda:
+        print("[!] QLoRA 4-bit butuh CUDA; dimatikan untuk CPU.")
+    if cuda:
+        torch.backends.cuda.matmul.allow_tf32 = True
+    dtype = torch.float32
+    if cuda:
+        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+
+    max_seq_length = int(cfg["max_seq_length"])
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    tok = AutoTokenizer.from_pretrained(str(cfg["base_model"]), trust_remote_code=True)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    tok.padding_side = "right"
+
+    bnb = None
+    if use_4bit:
+        try:
+            import bitsandbytes  # noqa: F401
+        except ImportError as exc:
+            raise SystemExit("bitsandbytes belum terpasang: pip install bitsandbytes") from exc
+        bnb = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=dtype,
+            bnb_4bit_use_double_quant=True,
+        )
+
+    model_kwargs = {"trust_remote_code": True, "low_cpu_mem_usage": True}
+    if int(transformers.__version__.split(".")[0]) >= 5:
+        model_kwargs["dtype"] = dtype
+    else:
+        model_kwargs["torch_dtype"] = dtype
+    if use_4bit:
+        model_kwargs["quantization_config"] = bnb
+        model_kwargs["device_map"] = "auto"
+    elif cuda:
+        model_kwargs["device_map"] = "auto"
+
+    print(f"[i] memuat {cfg['base_model']} (4bit={use_4bit}) ...")
+    model = AutoModelForCausalLM.from_pretrained(str(cfg["base_model"]), **model_kwargs)
+    model.config.use_cache = False
+
+    if use_4bit:
+        try:
+            model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=cuda)
+        except TypeError:
+            model = prepare_model_for_kbit_training(model)
+    elif hasattr(model, "enable_input_require_grads"):
+        model.enable_input_require_grads()
+    if cuda and hasattr(model, "gradient_checkpointing_enable"):
+        model.gradient_checkpointing_enable()
+
+    lora = LoraConfig(
+        r=int(cfg["lora_r"]),
+        lora_alpha=int(cfg["lora_alpha"]),
+        lora_dropout=float(cfg["lora_dropout"]),
+        bias="none",
+        task_type="CAUSAL_LM",
+        target_modules=[
+            "q_proj", "k_proj", "v_proj", "o_proj",
+            "gate_proj", "up_proj", "down_proj",
+        ],
+    )
+    model = get_peft_model(model, lora)
+    model.print_trainable_parameters()
+
+    def _format(example: dict) -> dict:
+        kwargs = {"tokenize": False, "add_generation_prompt": False}
+        if example.get("tools"):
+            kwargs["tools"] = example["tools"]
+        try:
+            text = tok.apply_chat_template(
+                example["messages"], enable_thinking=False, **kwargs
+            )
+        except TypeError:
+            text = tok.apply_chat_template(example["messages"], **kwargs)
+        return {"text": text}
+
+    train_ds = load_dataset("json", data_files=str(train_path), split="train")
+    val_ds = load_dataset("json", data_files=str(eval_path), split="train")
+    train_ds = train_ds.map(
+        _format, remove_columns=train_ds.column_names, desc="format train"
+    )
+    val_ds = val_ds.map(
+        _format, remove_columns=val_ds.column_names, desc="format val"
+    )
+    print(f"[i] train={len(train_ds)} val={len(val_ds)} max_seq_length={max_seq_length}")
+
+    common = dict(
+        output_dir=str(output_dir),
+        num_train_epochs=float(cfg["num_train_epochs"]),
+        max_steps=int(args.max_steps),
+        per_device_train_batch_size=int(cfg["per_device_train_batch_size"]),
+        per_device_eval_batch_size=1,
+        gradient_accumulation_steps=int(cfg["gradient_accumulation_steps"]),
+        learning_rate=float(cfg["learning_rate"]),
+        warmup_ratio=float(cfg["warmup_ratio"]),
+        lr_scheduler_type=str(cfg["lr_scheduler_type"]),
+        logging_steps=int(cfg["logging_steps"]),
+        logging_first_step=True,
+        save_strategy=str(cfg["save_strategy"]),
+        save_total_limit=int(cfg["save_total_limit"]),
+        seed=int(cfg["seed"]),
+        data_seed=int(cfg["seed"]),
+        report_to="none",
+        remove_unused_columns=False,
+        gradient_checkpointing=cuda,
+        optim="paged_adamw_8bit" if use_4bit else "adamw_torch",
+        fp16=(cuda and dtype == torch.float16),
+        bf16=(cuda and dtype == torch.bfloat16),
+        dataloader_pin_memory=cuda,
+    )
+
+    if SFTConfig is None:
+        training_args = TrainingArguments(**common)
+    else:
+        training_args = None
+        for extra in (
+            {"dataset_text_field": "text", "max_length": max_seq_length},
+            {"dataset_text_field": "text", "max_seq_length": max_seq_length},
+            {"dataset_text_field": "text"},
+            {},
+        ):
+            try:
+                training_args = SFTConfig(**common, **extra)
+                break
+            except TypeError:
+                continue
+        if training_args is None:
+            raise SystemExit("Gagal membuat SFTConfig; periksa versi trl.")
+
+    trainer_kwargs = dict(
+        model=model,
+        args=training_args,
+        train_dataset=train_ds,
+        eval_dataset=val_ds,
+    )
+    if SFTConfig is None:
+        trainer_kwargs["dataset_text_field"] = "text"
+        trainer_kwargs["max_seq_length"] = max_seq_length
+    else:
+        if not hasattr(training_args, "dataset_text_field"):
+            trainer_kwargs["dataset_text_field"] = "text"
+        if not hasattr(training_args, "max_length") and not hasattr(
+            training_args, "max_seq_length"
+        ):
+            trainer_kwargs["max_seq_length"] = max_seq_length
+
+    params = inspect.signature(SFTTrainer.__init__).parameters
+    if "processing_class" in params:
+        trainer_kwargs["processing_class"] = tok
+    elif "tokenizer" in params:
+        trainer_kwargs["tokenizer"] = tok
+    if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        trainer_kwargs = {k: v for k, v in trainer_kwargs.items() if k in params}
+
+    trainer = None
+    for _ in range(4):
+        try:
+            trainer = SFTTrainer(**trainer_kwargs)
+            break
+        except TypeError:
+            for key in ("max_seq_length", "dataset_text_field", "processing_class", "tokenizer"):
+                if key in trainer_kwargs:
+                    trainer_kwargs.pop(key)
+                    break
+            else:
+                raise
+    if trainer is None:
+        raise SystemExit("Gagal membuat SFTTrainer; periksa versi trl.")
+
+    print("[i] mulai training ...")
+    trainer.train(resume_from_checkpoint=args.resume)
+    trainer.save_model(str(output_dir))
+    tok.save_pretrained(str(output_dir))
+    print(f"[OK] adapter disimpan: {output_dir}")
+
+    try:
+        metrics = trainer.evaluate()
+        print(f"[i] eval: {metrics}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[!] evaluasi gagal: {exc}")
+
+    print("[OK] training selesai. Langkah berikutnya:")
+    print(
+        "  python scripts/gabung_lora.py "
+        f"--base-model {cfg['base_model']} --adapter {output_dir} "
+        f"--output {output_dir.parent / 'bagasai-merged'}"
+    )
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

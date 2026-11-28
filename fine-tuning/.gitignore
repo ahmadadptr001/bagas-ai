@@ -1,0 +1,9 @@
+# Hasil training & model besar tidak masuk git.
+output/
+.venv/
+__pycache__/
+*.pyc
+*.gguf
+*.safetensors
+wandb/
+.cache/

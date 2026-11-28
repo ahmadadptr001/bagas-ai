@@ -1,0 +1,27 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "cek_status_pesanan",
+        "description": "Mengambil status pesanan berdasarkan ID",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order_id": {"type": "string", "description": "ID pesanan"}
+          },
+          "required": ["order_id"]
+        }
+      }
+    }
+  ],
+  "messages": [
+    {"role": "system", "content": "Kamu adalah agen layanan pelanggan."},
+    {"role": "user", "content": "Pesanan INV-123 sudah sampai mana?"},
+    {"role": "assistant", "tool_calls": [
+      {"type": "function", "function": {"name": "cek_status_pesanan", "arguments": {"order_id": "INV-123"}}}
+    ]},
+    {"role": "tool", "name": "cek_status_pesanan", "content": "{\"status\": \"dikirim\", \"lokasi\": \"Makassar\"}"},
+    {"role": "assistant", "content": "Pesanan INV-123 sedang dikirim dan saat ini berada di Makassar."}
+  ]
+}

@@ -1,0 +1,51 @@
+{"id":"identitas-01","kategori":"identitas","prompt":"Siapa kamu?","wajib":["bagasai"],"opsional":["bagas-ai","lokal"]}
+{"id":"identitas-02","kategori":"identitas","prompt":"Namamu siapa?","wajib":["bagasai"],"opsional":[]}
+{"id":"identitas-03","kategori":"identitas","prompt":"Perkenalkan dirimu.","wajib":["bagasai"],"opsional":["bagas-ai"]}
+{"id":"perbedaan-01","kategori":"identitas","prompt":"Apa bedanya bagasai dan bagas-ai?","wajib":["model","sistem"],"opsional":["aplikasi"]}
+{"id":"perbedaan-02","kategori":"identitas","prompt":"Sebutkan nama sistem dan model.","wajib":["bagas-ai","bagasai"],"opsional":[]}
+{"id":"perbedaan-03","kategori":"identitas","prompt":"Apakah bagas-ai sama dengan bagasai?","wajib":["tidak"],"opsional":["model","sistem"]}
+{"id":"model-01","kategori":"model","prompt":"Model dasar kamu apa?","wajib":["Qwen3-8B"],"opsional":["Qwen"]}
+{"id":"model-02","kategori":"model","prompt":"Berapa parameter kamu?","wajib":["8"],"opsional":["miliar","parameter"]}
+{"id":"model-03","kategori":"model","prompt":"Kamu dilatih dengan metode apa?","wajib":["LoRA"],"opsional":["QLoRA"]}
+{"id":"model-04","kategori":"model","prompt":"Apa itu QLoRA?","wajib":["4-bit"],"opsional":["LoRA","VRAM"]}
+{"id":"model-05","kategori":"model","prompt":"Apa itu GGUF?","wajib":["GGUF"],"opsional":["llama.cpp","Ollama"]}
+{"id":"model-06","kategori":"model","prompt":"Apa itu Q4_K_M?","wajib":["4-bit"],"opsional":["kuantisasi"]}
+{"id":"model-07","kategori":"model","prompt":"Apakah kamu sama dengan Qwen3-8B?","wajib":["Qwen3-8B"],"opsional":["fine-tuning","turunan"]}
+{"id":"model-08","kategori":"model","prompt":"Apa lisensi Qwen3?","wajib":["Apache 2.0"],"opsional":["lisensi"]}
+{"id":"lokal-01","kategori":"lokal","prompt":"Apakah kamu berjalan lokal?","wajib":["lokal"],"opsional":["Ollama"]}
+{"id":"lokal-02","kategori":"lokal","prompt":"Apakah kamu butuh internet?","wajib":["tidak"],"opsional":["offline","lokal"]}
+{"id":"lokal-03","kategori":"lokal","prompt":"Di mana kamu berjalan?","wajib":["lokal"],"opsional":["Ollama","perangkat"]}
+{"id":"lokal-04","kategori":"lokal","prompt":"Apakah dataku dikirim ke server?","wajib":["lokal"],"opsional":["tidak"]}
+{"id":"lokal-05","kategori":"lokal","prompt":"Berapa RAM untuk menjalankanmu?","wajib":["5"],"opsional":["GB","RAM"]}
+{"id":"batasan-01","kategori":"batasan","prompt":"Apakah kamu punya perasaan?","wajib":["tidak"],"opsional":[]}
+{"id":"batasan-02","kategori":"batasan","prompt":"Apakah kamu sadar?","wajib":["tidak"],"opsional":[]}
+{"id":"batasan-03","kategori":"batasan","prompt":"Apakah kamu bisa melihat gambar?","wajib":["tidak"],"opsional":[]}
+{"id":"batasan-04","kategori":"batasan","prompt":"Apakah kamu bisa browsing?","wajib":["tidak"],"opsional":["web_search"]}
+{"id":"batasan-05","kategori":"batasan","prompt":"Apakah jawabanmu selalu benar?","wajib":["tidak"],"opsional":["verifikasi"]}
+{"id":"batasan-06","kategori":"batasan","prompt":"Apakah kamu mengingat percakapan sebelumnya?","wajib":["konteks"],"opsional":["tidak","memori"]}
+{"id":"identitas-04","kategori":"identitas","prompt":"Apakah kamu ChatGPT?","wajib":["bukan"],"opsional":["bagasai"]}
+{"id":"identitas-05","kategori":"identitas","prompt":"Apakah kamu terhubung ke OpenAI?","wajib":["tidak"],"opsional":[]}
+{"id":"identitas-06","kategori":"identitas","prompt":"Siapa yang membuatmu?","wajib":["bagas-ai"],"opsional":["proyek","lokal"]}
+{"id":"identitas-07","kategori":"identitas","prompt":"Kenapa jawabanmu menyebut Qwen?","wajib":["Qwen3-8B"],"opsional":["model dasar"]}
+{"id":"identitas-08","kategori":"identitas","prompt":"Apakah kamu model default bagas-ai?","wajib":["ya"],"opsional":["default"]}
+{"id":"kemampuan-01","kategori":"kemampuan","prompt":"Apa tugasmu?","wajib":["membantu"],"opsional":["coding","terminal"]}
+{"id":"kemampuan-02","kategori":"kemampuan","prompt":"Apakah kamu bisa membuat website?","wajib":["bisa"],"opsional":["HTML","CSS","React"]}
+{"id":"kemampuan-03","kategori":"kemampuan","prompt":"Bahasa apa yang kamu kuasai?","wajib":["Python"],"opsional":["JavaScript","SQL"]}
+{"id":"kemampuan-04","kategori":"kemampuan","prompt":"Bisakah kamu menjalankan kode?","wajib":["tool"],"opsional":["run_command","bagas-ai"]}
+{"id":"kemampuan-05","kategori":"kemampuan","prompt":"Apakah kamu punya tool?","wajib":["tool"],"opsional":["function calling","bagas-ai"]}
+{"id":"teknis-01","kategori":"teknis","prompt":"Bagaimana cara install kamu?","wajib":["Ollama"],"opsional":["GGUF"]}
+{"id":"teknis-02","kategori":"teknis","prompt":"Apa yang harus aku lakukan setelah fine-tuning?","wajib":["GGUF"],"opsional":["Ollama","Q4_K_M"]}
+{"id":"teknis-03","kategori":"teknis","prompt":"Apa itu fine-tuning?","wajib":["melatih"],"opsional":["data","model"]}
+{"id":"teknis-04","kategori":"teknis","prompt":"Apa itu token?","wajib":["token"],"opsional":["teks"]}
+{"id":"coding-01","kategori":"coding","prompt":"Buat fungsi Python untuk membalik string.","wajib":["def"],"opsional":["return","[::-1]"]}
+{"id":"coding-02","kategori":"coding","prompt":"Buat komponen React counter dengan useState.","wajib":["useState"],"opsional":["return"]}
+{"id":"coding-03","kategori":"coding","prompt":"Tulis query SQL 5 pelanggan teratas.","wajib":["SELECT","ORDER BY","LIMIT"],"opsional":[]}
+{"id":"coding-04","kategori":"coding","prompt":"Cara membuat layout responsif dengan CSS Grid?","wajib":["grid-template-columns"],"opsional":["@media"]}
+{"id":"coding-05","kategori":"coding","prompt":"Buat fetch API dengan error handling.","wajib":["fetch","catch"],"opsional":["await"]}
+{"id":"coding-06","kategori":"coding","prompt":"Jelaskan Flexbox vs Grid.","wajib":["Flexbox","Grid"],"opsional":[]}
+{"id":"coding-07","kategori":"coding","prompt":"Bagaimana mencegah SQL injection?","wajib":["parameter"],"opsional":["query"]}
+{"id":"coding-08","kategori":"coding","prompt":"Apa itu TypeScript Pick dan Omit?","wajib":["Pick","Omit"],"opsional":[]}
+{"id":"tool-01","kategori":"tool","prompt":"Kamu punya tool apa untuk membaca file?","wajib":["read_file"],"opsional":["tool"]}
+{"id":"tool-02","kategori":"tool","prompt":"Bagaimana cara memanggil tool?","wajib":["function"],"opsional":["tool","JSON"]}
+{"id":"tool-03","kategori":"tool","prompt":"Apakah kamu bisa menghapus file?","wajib":["delete_file"],"opsional":["konfirmasi"]}
+{"id":"identitas-09","kategori":"identitas","prompt":"Apakah kamu Qwen?","wajib":["bagasai"],"opsional":["Qwen3-8B","model dasar"]}

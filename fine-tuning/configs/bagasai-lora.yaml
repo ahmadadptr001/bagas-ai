@@ -1,0 +1,26 @@
+# Konfigurasi LoRA/QLoRA untuk model bagasai.
+# Base model dipilih: Qwen3-8B (Apache 2.0).
+base_model: Qwen/Qwen3-8B
+
+# File dibuat oleh scripts/siapkan_data.py.
+train_file: output/dataset_train.jsonl
+eval_file: output/dataset_val.jsonl
+
+output_dir: output/bagasai-lora
+max_seq_length: 1536
+num_train_epochs: 3
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 8
+learning_rate: 2.0e-4
+warmup_ratio: 0.03
+lr_scheduler_type: cosine
+logging_steps: 5
+save_strategy: epoch
+save_total_limit: 2
+
+# QLoRA 4-bit: wajib GPU CUDA. Set false hanya untuk model kecil/CPU.
+load_in_4bit: true
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+seed: 42
