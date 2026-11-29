@@ -42,9 +42,13 @@ reasoning.
 
 - 14,8 GB RAM, CPU-only (`torch 2.12.1+cpu`, CUDA tidak aktif).
 - Menjalankan Qwen3-8B Q4 di CPU: sekitar **2–5 token/detik**.
-- Fine-tuning 8B di CPU **tidak realistis** (butuh belasan GB hanya untuk
-  bobot fp32, belum aktivasi/optimizer).
-- Training dan merge model 8B harus di mesin dengan RAM ≥ 20–30 GB atau GPU.
+- Smoke test QLoRA 8B **prequantized** di CPU sudah berhasil: 1 step,
+  `max_seq_length=64`, loss `4.071`, sekitar **77 detik/step**, adapter
+  `output/bagasai-lora-8b-cpu`. Ini hanya bukti pipeline.
+- Training penuh 8B di CPU tetap tidak realistis: puluhan jam, `max_seq_length`
+  harus dipotong drastis, dan merge fp16 butuh ruang disk/RAM besar.
+- Training dan merge model 8B untuk kualitas final harus di mesin dengan
+  RAM ≥ 20–30 GB atau GPU.
 
 ---
 
@@ -178,6 +182,20 @@ python scripts\latih_lora.py --base-model Qwen/Qwen3-0.6B --max-steps 5 --izinka
 ```
 
 Ini hanya smoke test, bukan model final.
+
+Jalur 8B prequantized (eksperimental, unduhan ~7,5 GB):
+
+```powershell
+python scripts\latih_lora.py --base-model unsloth/Qwen3-8B-unsloth-bnb-4bit ^
+  --prequantized --max-steps 1 --max-seq-length 64 --batch-size 1 ^
+  --grad-accum 1 --izinkan-cpu --tanpa-eval ^
+  --output-dir output/bagasai-lora-8b-cpu
+```
+
+Repo `unsloth/Qwen3-8B-unsloth-bnb-4bit` sudah berisi bobot bnb 4-bit, jadi
+skrip tidak membuat `BitsAndBytesConfig` baru. Di laptop 14,4 GB RAM ini
+latihan 8B tetap bisa OOM/swap; adapter 8B/4B hasil smoke test bukan model
+final.
 
 ### 4.4 Merge adapter (butuh RAM ≥ 20 GB)
 

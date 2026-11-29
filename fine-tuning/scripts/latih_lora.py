@@ -82,8 +82,14 @@ def buat_parser() -> argparse.ArgumentParser:
     p.add_argument("--learning-rate", type=float, default=None)
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--no-4bit", action="store_true", help="Matikan QLoRA 4-bit")
+    p.add_argument(
+        "--prequantized",
+        action="store_true",
+        help="Base model sudah bnb 4-bit (mis. repo unsloth)",
+    )
     p.add_argument("--izinkan-cpu", action="store_true", help="Izinkan smoke test di CPU")
     p.add_argument("--resume", nargs="?", const=True, default=None)
+    p.add_argument("--tanpa-eval", action="store_true", help="Lewati evaluasi akhir")
     p.add_argument("--dry-run", action="store_true", help="Tampilkan rencana, tanpa memuat model")
     return p
 
@@ -140,6 +146,7 @@ def main() -> int:
         print(f"[dry-run] max_length  : {cfg['max_seq_length']}")
         print(f"[dry-run] epochs      : {cfg['num_train_epochs']} (max_steps={args.max_steps})")
         print(f"[dry-run] 4bit        : {cfg['load_in_4bit']}")
+        print(f"[dry-run] prequantized: {args.prequantized}")
         print("[dry-run] model tidak dimuat.")
         return 0
 
@@ -174,9 +181,12 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
     if not cuda:
         print("[!] CPU: training model 8B tidak realistis; ini hanya smoke test.")
 
-    use_4bit = bool(cfg["load_in_4bit"]) and cuda
+    use_4bit = bool(cfg["load_in_4bit"]) and (cuda or args.izinkan_cpu)
+    if args.prequantized:
+        use_4bit = True
     if cfg["load_in_4bit"] and not cuda:
-        print("[!] QLoRA 4-bit butuh CUDA; dimatikan untuk CPU.")
+        print("[!] QLoRA 4-bit CPU: eksperimental, sangat lambat, bisa OOM.")
+    grad_ckpt = cuda or use_4bit
     if cuda:
         torch.backends.cuda.matmul.allow_tf32 = True
     dtype = torch.float32
@@ -197,36 +207,42 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
             import bitsandbytes  # noqa: F401
         except ImportError as exc:
             raise SystemExit("bitsandbytes belum terpasang: pip install bitsandbytes") from exc
-        bnb = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=dtype,
-            bnb_4bit_use_double_quant=True,
-        )
+        if not args.prequantized:
+            bnb = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=dtype,
+                bnb_4bit_use_double_quant=True,
+            )
 
     model_kwargs = {"trust_remote_code": True, "low_cpu_mem_usage": True}
     if int(transformers.__version__.split(".")[0]) >= 5:
         model_kwargs["dtype"] = dtype
     else:
         model_kwargs["torch_dtype"] = dtype
-    if use_4bit:
+    if args.prequantized:
+        model_kwargs["device_map"] = "auto" if cuda else "cpu"
+    elif use_4bit:
         model_kwargs["quantization_config"] = bnb
-        model_kwargs["device_map"] = "auto"
+        model_kwargs["device_map"] = "auto" if cuda else "cpu"
     elif cuda:
         model_kwargs["device_map"] = "auto"
 
-    print(f"[i] memuat {cfg['base_model']} (4bit={use_4bit}) ...")
+    label = "prequantized 4bit" if args.prequantized else f"4bit={use_4bit}"
+    print(f"[i] memuat {cfg['base_model']} ({label}) ...")
     model = AutoModelForCausalLM.from_pretrained(str(cfg["base_model"]), **model_kwargs)
     model.config.use_cache = False
 
     if use_4bit:
         try:
-            model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=cuda)
+            model = prepare_model_for_kbit_training(
+                model, use_gradient_checkpointing=grad_ckpt
+            )
         except TypeError:
             model = prepare_model_for_kbit_training(model)
     elif hasattr(model, "enable_input_require_grads"):
         model.enable_input_require_grads()
-    if cuda and hasattr(model, "gradient_checkpointing_enable"):
+    if grad_ckpt and hasattr(model, "gradient_checkpointing_enable"):
         model.gradient_checkpointing_enable()
 
     lora = LoraConfig(
@@ -265,15 +281,23 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
     )
     print(f"[i] train={len(train_ds)} val={len(val_ds)} max_seq_length={max_seq_length}")
 
+    batch = int(cfg["per_device_train_batch_size"])
+    accum = int(cfg["gradient_accumulation_steps"])
+    steps_per_epoch = max(1, (len(train_ds) + batch * accum - 1) // (batch * accum))
+    if int(args.max_steps) > 0:
+        total_steps = int(args.max_steps)
+    else:
+        total_steps = max(1, int(steps_per_epoch * float(cfg["num_train_epochs"])))
+    warmup_steps = max(1, int(total_steps * float(cfg["warmup_ratio"])))
+
     common = dict(
         output_dir=str(output_dir),
         num_train_epochs=float(cfg["num_train_epochs"]),
         max_steps=int(args.max_steps),
-        per_device_train_batch_size=int(cfg["per_device_train_batch_size"]),
+        per_device_train_batch_size=batch,
         per_device_eval_batch_size=1,
-        gradient_accumulation_steps=int(cfg["gradient_accumulation_steps"]),
+        gradient_accumulation_steps=accum,
         learning_rate=float(cfg["learning_rate"]),
-        warmup_ratio=float(cfg["warmup_ratio"]),
         lr_scheduler_type=str(cfg["lr_scheduler_type"]),
         logging_steps=int(cfg["logging_steps"]),
         logging_first_step=True,
@@ -283,16 +307,18 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
         data_seed=int(cfg["seed"]),
         report_to="none",
         remove_unused_columns=False,
-        gradient_checkpointing=cuda,
-        optim="paged_adamw_8bit" if use_4bit else "adamw_torch",
+        gradient_checkpointing=grad_ckpt,
+        optim="paged_adamw_8bit" if (use_4bit and cuda) else "adamw_torch",
         fp16=(cuda and dtype == torch.float16),
         bf16=(cuda and dtype == torch.bfloat16),
         dataloader_pin_memory=cuda,
     )
 
     if SFTConfig is None:
+        common["warmup_ratio"] = float(cfg["warmup_ratio"])
         training_args = TrainingArguments(**common)
     else:
+        common["warmup_steps"] = warmup_steps
         training_args = None
         for extra in (
             {"dataset_text_field": "text", "max_length": max_seq_length},
@@ -354,11 +380,12 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
     tok.save_pretrained(str(output_dir))
     print(f"[OK] adapter disimpan: {output_dir}")
 
-    try:
-        metrics = trainer.evaluate()
-        print(f"[i] eval: {metrics}")
-    except Exception as exc:  # noqa: BLE001
-        print(f"[!] evaluasi gagal: {exc}")
+    if not args.tanpa_eval:
+        try:
+            metrics = trainer.evaluate()
+            print(f"[i] eval: {metrics}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[!] evaluasi gagal: {exc}")
 
     print("[OK] training selesai. Langkah berikutnya:")
     print(
