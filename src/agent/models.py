@@ -1,13 +1,16 @@
 """Daftar model yang tersedia + util untuk memilih model.
 
-bagas-ai punya DUA jalur model yang cara kerjanya berbeda mendasar:
+bagas-ai punya TIGA jalur model yang cara kerjanya berbeda mendasar:
 
-  1. CONNECTOR WEB (`web/...`) — antarmuka chat berbasis browser lewat
+  1. LOKAL OLLAMA (`local/...`) — model `bagasai` hasil fine-tuning Qwen3-8B,
+     dilayani Ollama di http://127.0.0.1:11434/v1 (protokol OpenAI-compatible).
+     Hanya tampil di katalog bila server hidup dan modelnya sudah dibuat.
+  2. CONNECTOR WEB (`web/...`) — antarmuka chat berbasis browser lewat
      Playwright memakai akun pengguna sendiri. Konteks dipegang SITUSNYA,
      tool dipanggil lewat protokol teks [[TOOL]], dan /effort berarti
      MENGKLIK tombol mode berpikir di halamannya. Seluruh entri web sedang
      ditunda (lihat _DITUNDA).
-  2. CLI OPENCODE (`opencode/...`) — `opencode run --format json --thinking`.
+  3. CLI OPENCODE (`opencode/...`) — `opencode run --format json --thinking`.
      Binary `opencode` di PATH adalah satu-satunya syarat; tanpa API key.
      OpenCode memegang loop agennya sendiri (tool dieksekusi di sana dengan
      --auto), dan peristiwa "reasoning" dari CLI diteruskan ke UI sebagai
@@ -217,7 +220,23 @@ _TANDA_DITUNDA = "\x00DITUNDA"
 
 # Alias pendek -> spesifikasi. Urutan menentukan nomor pada /model.
 MODELS: dict[str, ModelSpec] = {
-    # --- jalur OpenCode CLI (`opencode run`) — PALING ATAS -------------------
+    # --- jalur LOKAL (Ollama) — model hasil fine-tuning ----------------------
+    # Hanya masuk _ORDER bila server Ollama hidup dan modelnya sudah dibuat
+    # (lihat _ORDER di bawah). api_model mengikuti OLLAMA_MODEL supaya nama
+    # GGUF bisa diganti tanpa mengubah ID internal `local/bagasai`.
+    "bagasai": ModelSpec(
+        id="local/bagasai",
+        label="bagasai (lokal)",
+        provider="ollama",
+        api_model=config.OLLAMA_MODEL,
+        multimodal=False,
+        note=("Model default bagas-ai hasil fine-tuning Qwen3-8B — "
+              "berjalan offline lewat Ollama"),
+        max_tokens=8192,
+        rekomendasi=True,
+    ),
+
+    # --- jalur OpenCode CLI (`opencode run`) --------------------------------
     # TERUKUR 2026-09-23: akses HTTP anonim ke Zen sudah DITUTUP penyedianya
     # (HTTP 403 "only from within OpenCode"), tapi binary CLI `opencode` tetap
     # diizinkan — dan `opencode run -m <model> --format json` menjawab TANPA
@@ -376,7 +395,11 @@ MODELS = {k: (v if k not in _DITUNDA else
 #      hidup dipakai — mis. big-pickle tetap punya catatan aslinya.
 _MODEL_STATIS = dict(MODELS)
 
-_ORDER = [k for k, spec in MODELS.items() if spec.aktif]
+_ORDER = [
+    k for k, spec in MODELS.items()
+    if spec.aktif
+    and not (spec.provider == "ollama" and not config.has_api_key("ollama"))
+]
 # "Siap" berarti BENAR-BENAR bisa dipilih sekarang, bukan sekadar tak ditunda:
 # model (API) yang kunci penyedianya kosong sama tak bisanya dipakai, dan
 # models._pastikan_aktif akan menolaknya juga. Menyaringnya di sini membuat
@@ -395,10 +418,27 @@ _SIAP = [
 # memperbarui daftar ini kapan pun MODELS berubah — mis. sesudah sinkron CLI.
 _AKTIF = _SIAP or [k for k in _ORDER if MODELS[k].aktif] or _ORDER
 
+
+def _alias_bawaan() -> str:
+    """Alias default: model siap pertama.
+
+    Bila `local/bagasai` sudah siap (server hidup dan model dibuat), ia yang
+    dipakai karena berada paling atas di MODELS. Bila belum, jangan
+    menjadikannya bawaan: model lokal yang belum dibuat akan membuat setiap
+    giliran gagal, jadi pakai opencode/* yang paling mungkin berjalan.
+    """
+    if _SIAP:
+        return _SIAP[0]
+    for k in _ORDER:
+        if MODELS[k].provider != "ollama":
+            return k
+    return _ORDER[0]
+
+
 # Model bawaan bila tak ada preferensi tersimpan / preferensinya tak dikenal.
 # Diambil dari yang AKTIF: bawaan yang ditunda berarti bagas-ai mendarat di
 # model yang pengguna sendiri tak boleh memilihnya.
-DEFAULT_ID = MODELS[_AKTIF[0]].id
+DEFAULT_ID = MODELS[_alias_bawaan()].id
 
 
 # Nama LAMA yang masih melekat di ingatan pengguna. Diterima diam-diam supaya
@@ -420,7 +460,11 @@ def _hitung_ulang_katalog() -> None:
             # Hanya opencode/* yang boleh dibuka kembali sinkron CLI;
             # entri (web) tetap di _DITUNDA sampai diminta pengguna.
             MODELS[k] = replace(spec, ditunda=False)
-    _ORDER = [k for k, spec in MODELS.items() if spec.aktif]
+    _ORDER = [
+        k for k, spec in MODELS.items()
+        if spec.aktif
+        and not (spec.provider == "ollama" and not config.has_api_key("ollama"))
+    ]
     _SIAP = [
         k for k in _ORDER
         if MODELS[k].aktif
@@ -428,12 +472,15 @@ def _hitung_ulang_katalog() -> None:
     ]
     _AKTIF = _SIAP or [k for k in _ORDER if MODELS[k].aktif] or _ORDER
     # Pertahankan model bawaan yang sedang dipakai selama ia masih ada di
-    # katalog hidup. Tanpa ini, sinkron CLI yang kebetulan mengurutkan model
-    # lain lebih dulu akan diam-diam memindahkan pengguna ke model baru.
-    if default_lama and any(MODELS[k].id == default_lama for k in _AKTIF):
+    # katalog hidup (dan masih siap, untuk model API). Tanpa ini, sinkron CLI
+    # yang kebetulan mengurutkan model lain lebih dulu akan diam-diam
+    # memindahkan pengguna ke model baru.
+    if default_lama and any(
+        MODELS[k].id == default_lama for k in (_SIAP or _ORDER)
+    ):
         DEFAULT_ID = default_lama
     else:
-        DEFAULT_ID = MODELS[_AKTIF[0]].id
+        DEFAULT_ID = MODELS[_alias_bawaan()].id
 
 
 # --- cache katalog opencode/* di disk ----------------------------------------
@@ -504,10 +551,13 @@ def _simpan_cache_katalog(alias_hidup: list[str],
 def _terapkan_katalog(alias_hidup: list[str],
                       variants: dict[str, tuple[str, ...]]) -> None:
     """Ganti daftar opencode/* dengan daftar hidup (dari cache atau CLI)."""
-    # Urutan: model statis yang MASIH hidup dulu (mempertahankan big-pickle
-    # sebagai pilihan pertama), lalu model baru dari CLI, lalu entri web yang
-    # tetap ditunda. Label/catatan model yang sudah dikenal dipertahankan.
+    # Urutan: model non-opencode dulu (lokal `bagasai` di paling atas), lalu
+    # opencode/* statis yang masih hidup, lalu model baru dari CLI. Entri web
+    # tetap ditunda sehingga tak muncul di menu aktif.
     baru: dict[str, ModelSpec] = {}
+    for k, spec in _MODEL_STATIS.items():
+        if spec.provider != "opencode":
+            baru[k] = replace(spec, ditunda=(k in _DITUNDA))
     for alias in alias_hidup:
         dasar = _MODEL_STATIS.get(alias)
         if dasar is not None and dasar.provider == "opencode":
@@ -524,9 +574,6 @@ def _terapkan_katalog(alias_hidup: list[str],
             note="Via CLI opencode run — gratis tanpa API key",
             max_tokens=16384,
         )
-    for k, spec in _MODEL_STATIS.items():
-        if spec.provider != "opencode":
-            baru[k] = replace(spec, ditunda=(k in _DITUNDA))
 
     for alias in alias_hidup:
         _DITUNDA.discard(alias)
@@ -681,6 +728,14 @@ def _pastikan_aktif(spec: ModelSpec) -> ModelSpec:
                 "(`npm i -g opencode-ai`), atau isi OPENCODE_API_KEY di "
                 f"{config.ENV_FILE} / jalankan `opencode auth login`."
             )
+        if spec.provider == "ollama":
+            raise ValueError(
+                f"Model {spec.label} butuh server Ollama di "
+                f"{config.OLLAMA_HOST} dan model `{config.OLLAMA_MODEL}` "
+                "yang sudah dibuat. Jalankan `ollama serve`, lalu "
+                "`python fine-tuning/scripts/buat_ollama.py "
+                "--gguf <file.gguf> --jalankan` (lihat fine-tuning/KAGGLE.md)."
+            )
         raise ValueError(
             f"Model {spec.label} lewat API NVIDIA dan butuh {env_name}, "
             f"yang belum diisi. Isi di {config.ENV_FILE} "
@@ -790,7 +845,11 @@ def spec_for_id(model_id: str) -> ModelSpec:
     pengguna tidak hilang hanya karena cache belum dibuat.
     """
     for spec in MODELS.values():
-        if spec.id == model_id and spec.aktif:
+        if (
+            spec.id == model_id
+            and spec.aktif
+            and (not spec.is_api or config.has_api_key(spec.provider))
+        ):
             return spec
     sintetis = _spec_opencode_tersimpan(model_id)
     if sintetis is not None:
@@ -847,9 +906,11 @@ def _varian_layanan() -> dict[str, list[tuple[str, str]]]:
 def kategori_model(spec: ModelSpec) -> str:
     """Nama kategori model di menu /model — PEMISAH antar kelompok.
 
-    Dua kelompok: OpenCode CLI (gratis, tanpa API key) dan AI web (browser).
-    Urutan kemunculannya mengikuti urutan MODELS, jadi kategori tak perlu
-    didaftarkan terpisah."""
+    Tiga kelompok: Ollama lokal, OpenCode CLI (gratis, tanpa API key), dan AI
+    web (browser). Urutan kemunculannya mengikuti urutan MODELS, jadi kategori
+    tak perlu didaftarkan terpisah."""
+    if spec.provider == "ollama":
+        return "Lokal — Ollama (offline)"
     if spec.provider == "opencode":
         return "OpenCode CLI — gratis, tanpa API key"
     if spec.is_web:
@@ -942,7 +1003,15 @@ def catalog_aktif() -> list[tuple[int, str, ModelSpec]]:
 
 def list_text(current_id: str | None = None) -> str:
     """Daftar model siap tampil untuk perintah /model."""
-    lines = ["Model tersedia — OpenCode CLI (gratis, tanpa API key):"]
+    kategori = []
+    for key in _ORDER:
+        kat = kategori_model(MODELS[key])
+        if kat not in kategori:
+            kategori.append(kat)
+    if len(kategori) == 1:
+        lines = [f"Model tersedia — {kategori[0]}:"]
+    else:
+        lines = ["Model tersedia:"]
     for i, key in enumerate(_ORDER, start=1):
         spec = MODELS[key]
         tag = f"  [{spec.note}]" if spec.note else ""

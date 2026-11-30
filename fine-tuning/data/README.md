@@ -11,12 +11,51 @@ proyek; berkas itu hanya contoh, bukan format dataset yang valid.
 | `bagasai_identity.jsonl` | Identitas bagasai/bagas-ai, kemampuan, batasan, lisensi | Ya |
 | `bagasai_coding.jsonl` | Contoh coding web modern, Python, SQL, debugging | Ya |
 | `bagasai_tools.jsonl` | Contoh tool calling dengan nama tool bagas-ai | Ya |
+| `bagasai_projects.local.jsonl` | Pola, stack, dan konvensi project lokal Bagas (**lokal, gitignored**) | Ya, bila ada |
 | `eval.jsonl` | Prompt evaluasi + kata kunci yang harus muncul | Tidak |
 | `contoh_format.jsonl` | Konversi `format.jsonl` root ke JSONL yang valid | Tidak (referensi) |
 
-`scripts/siapkan_data.py` menggabungkan tiga berkas training, memvalidasi,
+`scripts/siapkan_data.py` menggabungkan berkas training, memvalidasi,
 membuang duplikat, lalu membagi hasilnya menjadi
 `output/dataset_train.jsonl` dan `output/dataset_val.jsonl`.
+`bagasai_projects.local.jsonl` dimuat otomatis bila ada; pakai
+`--tanpa-projects` untuk mengabaikannya, atau `--files` untuk memilih berkas
+secara manual.
+
+## Dataset project lokal
+
+`bagasai_projects.local.jsonl` dibuat oleh `scripts/panen_proyek.py`, bukan
+ditulis tangan. Skrip itu memindai `PROJECTS` dan `TEMPAT-BELAJAR`, memilih
+project terbaik, mengambil beberapa berkas inti, meredaksi rahasia, lalu
+menyusun contoh Q&A bergaya chat.
+
+```powershell
+python scripts\panen_proyek.py --dry-run
+python scripts\panen_proyek.py
+python scripts\panen_proyek.py --proyek customer-ade-taxi clarity-x
+```
+
+Hasil default (13 project terpilih) berisi **63 contoh**: ringkasan project,
+versi/stack, pola berkas inti, cara menambah halaman, dan konvensi lintas
+project. Laporan lengkap ada di `output/laporan_proyek.md`.
+
+**Berkas ini tidak boleh di-commit.** Isinya kode dan konteks project pribadi;
+`.gitignore` sudah mengecualikan `data/*.local.jsonl`. Yang boleh masuk repo
+hanya skrip harvester, laporan contoh (setelah diperiksa), dan dokumentasi.
+
+Skrip harvester:
+
+- melewati `.env`, kredensial, database dump, folder sesi, `auth_info/`, dan
+  seluruh folder data;
+- meredaksi JWT, API key, email, telepon, NIK, service role, dan path pengguna;
+- melewati README serta skema database untuk project dengan domain sensitif;
+- tidak mengajari service role Supabase dari client app Expo;
+- mendorong berkas template (`use-color-scheme`, `use-theme-color`,
+  lockfile, `__init__.py`) ke belakang atau membuangnya.
+
+Periksa `output/laporan_proyek.md` sebelum dataset dipakai. Kalau ada contoh
+yang tidak layak, perbaiki filter di `panen_proyek.py`, hapus
+`bagasai_projects.local.jsonl`, lalu panen ulang.
 
 ## Skema satu contoh
 
@@ -106,5 +145,7 @@ Contoh tool calling:
 - Base model: Qwen3-8B, Apache 2.0.
 - Contoh di folder ini ditulis untuk proyek bagas-ai. Periksa ulang hak pakai
   setiap contoh yang kamu tambahkan dari sumber lain.
+- **Jangan pernah commit `bagasai_projects.local.jsonl`.** Berkas itu berisi
+  pola kode project pribadi dan hanya untuk training lokal.
 - Jangan memasukkan data pribadi, token, API key, atau isi percakapan nyata
-  tanpa izin. Dataset ikut tersimpan di repositori.
+  tanpa izin. Dataset dasar ikut tersimpan di repositori.

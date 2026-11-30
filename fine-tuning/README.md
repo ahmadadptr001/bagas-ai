@@ -13,14 +13,19 @@ Hasil akhir: adapter LoRA → model merged → GGUF → model Ollama bernama
 > hanya model dasar. System prompt dan dataset identitas tidak menyebut Qwen;
 > Qwen hanya muncul saat pengguna bertanya tentang model dasar atau lisensi.
 
-> Status: dataset dan seluruh skrip pipeline sudah siap. Model belum
-> dilatih karena laptop ini **tidak punya GPU/CUDA** (RAM 14,8 GB).
-> Training 8B harus dijalankan di GPU, misalnya Google Colab atau Kaggle.
+> Status: dataset, harvester project, dan seluruh skrip pipeline sudah siap.
+> Model belum dilatih karena laptop ini **tidak punya GPU/CUDA**
+> (RAM 14,4 GB). Training 8B harus dijalankan di GPU, misalnya Kaggle
+> (lihat `KAGGLE.md`).
 >
-> Dataset saat ini: **231 contoh valid** (100 identitas, 60 coding,
-> 71 tool calling), split **208 train / 23 val**, plus **51 prompt eval**.
-> `max_seq_length` disetel **1536** agar dua contoh terpanjang tidak
-> terpotong.
+> Dataset saat ini: **294 contoh valid** (100 identitas, 60 coding,
+> 71 tool calling, 63 pola project lokal), split **265 train / 29 val**,
+> plus **51 prompt eval**. `configs/bagasai-lora.yaml` memakai
+> `max_seq_length` **1536**; notebook Kaggle menurunkannya ke **1024** agar
+> muat di T4 16 GB.
+>
+> Dataset project **lokal dan gitignored**: 13 project terpilih,
+> 63 contoh Q&A. Jangan pernah meng-commit `data/bagasai_projects.local.jsonl`.
 
 ---
 
@@ -57,18 +62,23 @@ reasoning.
 ```
 fine-tuning/
 ├── README.md                     # dokumen ini
+├── KAGGLE.md                     # panduan training + merge + GGUF di Kaggle
 ├── requirements-finetune.txt     # dependensi training (GPU)
 ├── .gitignore
 ├── configs/
 │   └── bagasai-lora.yaml         # konfigurasi LoRA/QLoRA
+├── notebooks/
+│   └── bagasai-kaggle.ipynb      # notebook end-to-end Kaggle
 ├── data/
 │   ├── README.md                 # format dataset & cara menambah
 │   ├── bagasai_identity.jsonl    # identitas bagasai/bagas-ai
 │   ├── bagasai_coding.jsonl      # contoh coding web modern
 │   ├── bagasai_tools.jsonl       # contoh tool calling
 │   ├── eval.jsonl                # prompt evaluasi
-│   └── contoh_format.jsonl       # hasil konversi format.jsonl di root
+│   ├── contoh_format.jsonl       # hasil konversi format.jsonl di root
+│   └── bagasai_projects.local.jsonl  # pola project (lokal, gitignored)
 ├── scripts/
+│   ├── panen_proyek.py           # panen pola project lokal → JSONL
 │   ├── siapkan_data.py           # validasi, dedupe, split train/val
 │   ├── latih_lora.py             # LoRA/QLoRA training
 │   ├── gabung_lora.py            # merge adapter ke base model
@@ -76,14 +86,14 @@ fine-tuning/
 │   ├── buat_ollama.py            # buat model Ollama bernama bagasai
 │   └── uji_model.py              # uji identitas lewat Ollama
 ├── ollama/
-│   └── Modelfile.contoh          # template system prompt & parameter
+│   └── Modelfile.contoh          # template ChatML untuk GGUF hasil merge
 └── output/                       # hasil training (gitignored)
 ```
 
-Status skrip: `siapkan_data.py`, `latih_lora.py`, `gabung_lora.py`,
-`ekspor_gguf.py`, `buat_ollama.py`, dan `uji_model.py` sudah tersedia.
-Semua skrip pipeline punya `--help` dan `--dry-run` (kecuali
-`siapkan_data.py`, yang langsung memvalidasi dataset).
+Status skrip: `panen_proyek.py`, `siapkan_data.py`, `latih_lora.py`,
+`gabung_lora.py`, `ekspor_gguf.py`, `buat_ollama.py`, dan `uji_model.py` sudah
+tersedia. Semua skrip pipeline punya `--help`; `panen_proyek.py` punya
+`--dry-run`.
 
 ---
 
@@ -147,9 +157,46 @@ python scripts\buat_ollama.py --dry-run
 python scripts\uji_model.py --dry-run --limit 3
 ```
 
-### 4.2 Training di GPU (Colab / Kaggle)
+### 4.2 Panen pola project lokal (opsional, di laptop)
 
-Contoh di Kaggle (2×T4, 30 jam/minggu):
+Dataset project berisi ringkasan stack, struktur folder, pola berkas inti, dan
+konvensi dari project yang benar-benar dibangun. Hasilnya **lokal dan
+gitignored**.
+
+```powershell
+# pratinjau + laporan tanpa menulis dataset
+python scripts\panen_proyek.py --dry-run
+
+# panen 13 project pilihan
+python scripts\panen_proyek.py --proyek customer-ade-taxi driver-ade-taxi-v2 ^
+  web-ade-green-taxi sivara agrishield clarity-x sultrarupa videosx ^
+  sistem-informasi-pos sistem-informasi-kependudukan express-baileys ^
+  game-three-js lazada-scraping
+```
+
+Hasil:
+
+```
+fine-tuning/data/bagasai_projects.local.jsonl   # 63 contoh, jangan di-commit
+fine-tuning/output/laporan_proyek.md            # audit project & redaksi
+```
+
+`siapkan_data.py` otomatis memuat berkas itu bila ada. Pakai
+`--tanpa-projects` untuk dataset dasar saja. Aturan keamanan harvester:
+
+- `.env`, kredensial, dump database, folder sesi, dan `auth_info/` dilewati;
+- JWT, API key, email, telepon, NIK, service role, dan path pengguna diredaksi;
+- project dengan domain sensitif hanya menyumbang pola kode, tanpa README,
+  data, atau skema database;
+- service role Supabase tidak diambil dari client app Expo.
+
+Periksa `output/laporan_proyek.md` sebelum data dipakai training. Kalau filter
+perlu diperbaiki, hapus dataset lokal lalu panen ulang.
+
+### 4.3 Training di GPU (Kaggle)
+
+Panduan lengkap ada di **[`KAGGLE.md`](KAGGLE.md)** dan notebook
+`notebooks/bagasai-kaggle.ipynb`. Ringkasnya, di Kaggle (GPU T4 ×2):
 
 ```bash
 git clone https://github.com/ahmadadptr001/bagas-ai.git
@@ -159,10 +206,11 @@ python scripts/siapkan_data.py
 python scripts/latih_lora.py --config configs/bagasai-lora.yaml
 ```
 
-Di Colab, pilih runtime **GPU T4** lalu jalankan perintah yang sama. Jika
-VRAM 16 GB terasa sempit, kecilkan `max_seq_length` ke `512` dan
-`per_device_train_batch_size` ke `1` (sudah default), serta naikkan
-`gradient_accumulation_steps`.
+Jika VRAM 16 GB terasa sempit, kecilkan `max_seq_length` ke `768`
+(notebook Kaggle memakai `1024`) dan naikkan `gradient_accumulation_steps`.
+Dataset project lokal tidak ikut repo:
+unggah `bagasai_projects.local.jsonl` sebagai Kaggle Dataset privat, lalu
+salin ke `fine-tuning/data/` sebelum `siapkan_data.py`.
 
 Hasil training:
 
@@ -173,7 +221,7 @@ fine-tuning/output/bagasai-lora/
 └── tokenizer files
 ```
 
-### 4.3 Uji kecil di CPU (opsional)
+### 4.4 Uji kecil di CPU (opsional)
 
 Untuk memastikan pipeline berjalan tanpa GPU, pakai model kecil:
 
@@ -197,28 +245,32 @@ skrip tidak membuat `BitsAndBytesConfig` baru. Di laptop 14,4 GB RAM ini
 latihan 8B tetap bisa OOM/swap; adapter 8B/4B hasil smoke test bukan model
 final.
 
-### 4.4 Merge adapter (butuh RAM ≥ 20 GB)
+### 4.5 Merge adapter (butuh RAM ≥ 24 GB)
 
-Jalankan di Kaggle CPU (30 GB RAM) atau Colab high-RAM, bukan di laptop
-14,8 GB:
+Jalankan di Kaggle CPU (29 GB RAM) atau Colab high-RAM, bukan di laptop
+14,4 GB. Skrip menolak jalan bila RAM tersedia < 24 GB; `--force` hanya
+untuk mesin yang benar-benar cukup.
 
 ```bash
 python scripts/gabung_lora.py \
   --base-model Qwen/Qwen3-8B \
   --adapter output/bagasai-lora \
-  --output output/bagasai-merged
+  --output output/bagasai-merged \
+  --device cpu --dtype float16
 ```
 
-### 4.5 Ekspor ke GGUF
+Di Kaggle, taruh model merged di `/kaggle/temp/bagasai-merged`, bukan di
+`/kaggle/working` yang hanya 20 GB.
 
-Butuh `llama.cpp`:
+### 4.6 Ekspor ke GGUF
+
+Butuh `llama.cpp`. Untuk kuantisasi, build CPU saja sudah cukup:
 
 ```bash
-git clone https://github.com/ggml-org/llama.cpp
-cd llama.cpp
-cmake -B build -DGGML_NATIVE=ON
-cmake --build build --config Release -j
-cd ..
+git clone --depth 1 https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build \
+  -DGGML_CUDA=OFF -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build llama.cpp/build --config Release -j 4 --target llama-quantize
 ```
 
 Lalu:
@@ -227,12 +279,18 @@ Lalu:
 python scripts/ekspor_gguf.py \
   --merged output/bagasai-merged \
   --llama-cpp ../llama.cpp \
+  --f16-out output/bagasai-f16.gguf \
+  --quant-out output/bagasai-Q4_K_M.gguf \
   --quant Q4_K_M
 ```
 
-Hasil: `output/bagasai-Q4_K_M.gguf`.
+Hasil: `output/bagasai-Q4_K_M.gguf` (~5 GB). Di Kaggle, simpan GGUF f16 di
+`/kaggle/temp` dan hanya Q4_K_M di `/kaggle/working`.
 
-### 4.6 Buat model Ollama bernama `bagasai`
+### 4.7 Buat model Ollama bernama `bagasai`
+
+**Ollama 0.34.2 tidak mendukung `ADAPTER`/LoRA.** Model final harus berupa
+satu GGUF hasil merge; jangan menunjuk folder adapter di `FROM`.
 
 ```bash
 python scripts/buat_ollama.py \
@@ -240,12 +298,18 @@ python scripts/buat_ollama.py \
   --jalankan
 ```
 
+Skrip menulis `output/Modelfile` dengan path GGUF absolut, memakai template
+ChatML dari `ollama/Modelfile.contoh`, lalu menjalankan `ollama create`.
+
 Uji:
 
 ```bash
-python scripts/uji_model.py
+python scripts/uji_model.py --model bagasai
 ollama run bagasai "Siapa kamu?"
 ```
+
+Panduan Kaggle end-to-end (dataset privat, strategi disk, unduh hasil,
+troubleshooting): **[`KAGGLE.md`](KAGGLE.md)**.
 
 ---
 
@@ -278,48 +342,51 @@ python scripts/uji_model.py > output/hasil_evaluasi.txt
 
 ## 6. Integrasi ke bagas-ai
 
-Saat ini `src/agent/models.py` hanya menampilkan model `opencode/*` dan
-model web yang ditunda. Model lokal `bagasai` belum otomatis menjadi default
-karena kode provider lokal belum ditambahkan. Setelah GGUF dan model Ollama
-siap, integrasi yang diperlukan:
+Integrasi kode **sudah terpasang** dan diuji dengan model Ollama lain
+(`gemma3:4b` dan `qwen3.5:4b`, termasuk tool calling). Yang belum ada hanya
+model finalnya.
 
-1. Tambahkan `ModelSpec` baru di `src/agent/models.py`:
+- `src/agent/models.py` punya `ModelSpec` `local/bagasai` (provider `ollama`,
+  `api_model` mengikuti `OLLAMA_MODEL`, `multimodal=False`, ditandai
+  rekomendasi).
+- `local/bagasai` hanya muncul di `/model` bila server Ollama hidup **dan**
+  model `bagasai` sudah dibuat. Bila belum, katalog tetap memakai
+  `opencode/*`; preferensi tidak ditimpa, jadi bagasai otomatis dipakai
+  begitu modelnya tersedia.
+- `src/agent/config.py` menyediakan `OLLAMA_HOST`, `OLLAMA_BASE_URL`,
+  `OLLAMA_MODEL`, dan `OLLAMA_READ_TIMEOUT`. `has_api_key("ollama")`
+  memeriksa `/api/tags` (timeout 1 detik, cache 15 detik).
+- `src/agent/llm.py` mengarahkan provider `ollama` ke
+  `http://127.0.0.1:11434/v1` lewat klien OpenAI-compatible, dengan kunci
+  dummy (Ollama mengabaikan auth tetapi SDK openai menolak key kosong).
+- `CHAT_MODEL` bawaan adalah `local/bagasai`; bila belum siap,
+  `spec_for_id` memetakan ke model siap pertama.
 
-   ```python
-   "bagasai": ModelSpec(
-       id="local/bagasai",
-       label="bagasai (lokal)",
-       provider="ollama",
-       api_model="bagasai",
-       multimodal=False,
-       note="Model default bagas-ai hasil fine-tuning Qwen3-8B",
-   ),
-   ```
+Setelah `ollama create bagasai` berhasil:
 
-2. Ajarkan `config.has_api_key("ollama")` untuk memeriksa apakah Ollama
-   tersedia (mis. `shutil.which("ollama")` atau server di
-   `http://127.0.0.1:11434`).
-3. Arahkan klien OpenAI-compatible di `src/agent/llm.py` ke
-   `http://127.0.0.1:11434/v1` untuk provider `ollama`.
-4. Jadikan `local/bagasai` sebagai `DEFAULT_ID`/`config.CHAT_MODEL` setelah
-   model tersedia, dengan fallback ke `opencode/*` bila Ollama mati.
+```powershell
+ollama list                      # pastikan bagasai ada
+python scripts\uji_model.py      # uji identitas lewat Ollama
+bagas-ai                         # /model -> bagasai (lokal)
+```
 
-Perubahan ini sengaja **belum** dilakukan sekarang karena modelnya belum
-ada. Setelah training selesai, integrasi bisa dikerjakan dan diuji.
+Untuk memaksa model lain, isi `CHAT_MODEL=opencode/big-pickle` di
+`~/.bagasai/.env`, atau pilih lewat `/model`.
 
 ---
 
 ## 7. Checklist skripsi
 
-- [x] Dataset identitas + coding + tool calling tersedia (231 contoh).
-- [x] Dataset dibagi train/validation (208/23) dan eval terpisah.
-- [ ] Perluas dataset bila ingin target 300–1.000 contoh.
+- [x] Dataset identitas + coding + tool calling + pola project (294 contoh).
+- [x] Dataset dibagi train/validation (265/29) dan eval terpisah.
+- [ ] Perluas dataset bila ingin target 500–1.000 contoh.
 - [ ] Training LoRA/QLoRA di GPU dengan seed tetap.
 - [ ] Evaluasi kuantitatif: akurasi kata kunci, human rating, dan contoh
       jawaban sebelum/sesudah fine-tuning.
 - [ ] Model merged + GGUF disimpan dan diberi checksum.
 - [ ] Model Ollama `bagasai` bisa dijalankan offline.
-- [ ] Integrasi `bagasai` sebagai model default bagas-ai.
+- [x] Integrasi provider `ollama` dan default `local/bagasai` di kode.
+- [ ] Uji end-to-end `bagasai` setelah GGUF dibuat.
 - [ ] Lisensi dan sitasi dicantumkan (Qwen3-8B: Apache 2.0).
 
 ---

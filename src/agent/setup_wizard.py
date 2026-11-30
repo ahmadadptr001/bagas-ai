@@ -67,10 +67,10 @@ _ENV_KOMENTAR = {
 }
 
 _DEFAULTS = {
-    # Ikut models: bawaan TIDAK menunjuk model (web) yang ditunda. Model
-    # opencode/* jalan tanpa API key lewat CLI selama binary `opencode` ada
-    # di PATH.
-    "CHAT_MODEL": "opencode/big-pickle",
+    # Model lokal `bagasai` adalah bawaan. Bila Ollama/model belum siap,
+    # spec_for_id memetakan ke opencode/* saat dijalankan — preferensi tidak
+    # ditimpa, jadi bagasai otomatis dipakai begitu modelnya dibuat.
+    "CHAT_MODEL": "local/bagasai",
     # Ditulis TEGAS ke .env, bukan dibiarkan mengandalkan bawaan di config.py:
     # bawaannya pernah berubah (chrome -> brave) lewat pembaruan, dan pemasangan
     # yang tak menuliskannya ikut berpindah browser tanpa pernah diberitahu.

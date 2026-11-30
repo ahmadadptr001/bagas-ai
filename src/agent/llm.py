@@ -98,6 +98,8 @@ _BUSY_MAX_RETRY = 10
 
 
 def _read_timeout(provider: str) -> float:
+    if provider == "ollama":
+        return config.OLLAMA_READ_TIMEOUT
     return (config.NVIDIA_READ_TIMEOUT if provider in ("", "nvidia")
             else config.TTFT_TIMEOUT)
 
@@ -428,7 +430,8 @@ def _busy_backoff(attempt: int) -> float:
 
 def _busy_error(provider: str, percobaan: int, exc: Exception) -> ProviderBusyError:
     label = {"nvidia": "NVIDIA", "openrouter": "OpenRouter",
-             "opencode": "OpenCode"}.get(provider or "nvidia", provider)
+             "opencode": "OpenCode", "ollama": "Ollama"}.get(
+                 provider or "nvidia", provider)
     return ProviderBusyError(
         f"Layanan {label} sedang sibuk atau sementara tidak tersedia. "
         f"{percobaan} percobaan gagal. "
@@ -520,8 +523,12 @@ def get_client(provider: str = ""):
                                  di stream_completion; klien ini hanya
                                  dipakai bila CLI absen tapi OPENCODE_API_KEY
                                  ada — akses anonim HTTP ditutup 2026-09-21).
+    provider="ollama"         -> server lokal OLLAMA_BASE_URL (/v1). Kunci
+                                 dummy karena Ollama mengabaikan auth, tetapi
+                                 SDK openai menolak key kosong.
     """
-    p = provider if provider in ("nvidia", "openrouter", "opencode") else "nvidia"
+    p = provider if provider in (
+        "nvidia", "openrouter", "opencode", "ollama") else "nvidia"
     client = _clients.get(p)
     if client is None:
         if p == "openrouter":
@@ -532,6 +539,14 @@ def get_client(provider: str = ""):
                 timeout=config.REQUEST_TIMEOUT,
                 max_retries=0,  # tidak mengirim ulang permintaan otomatis
                 default_headers=_OPENROUTER_HEADERS,
+            )
+        elif p == "ollama":
+            config.require_api_key("ollama")
+            client = _oa().OpenAI(
+                base_url=config.OLLAMA_BASE_URL,
+                api_key="ollama",
+                timeout=config.REQUEST_TIMEOUT,
+                max_retries=0,
             )
         elif p == "opencode":
             # CADANGAN HTTP (bukan jalur utama — lihat stream_completion):
@@ -567,13 +582,17 @@ def _base_kwargs(
     extra_body: dict[str, Any] | None,
     stream: bool,
     max_tokens: int | None = None,
+    provider: str = "",
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         # Bawaannya NVIDIA_DEFAULT_MODEL (jalur legacy), BUKAN CHAT_MODEL:
         # CHAT_MODEL berisi ID internal bagas-ai ("opencode/big-pickle") yang
         # tak dikenal endpoint OpenAI-compatible
         # server. Pemanggil normal selalu mengirim ModelSpec.api_model.
-        "model": model or config.NVIDIA_DEFAULT_MODEL,
+        "model": model or (
+            config.OLLAMA_MODEL if provider == "ollama"
+            else config.NVIDIA_DEFAULT_MODEL
+        ),
         "messages": messages,
         "temperature": (
             temperature if temperature is not None else config.TEMPERATURE
@@ -588,7 +607,8 @@ def _base_kwargs(
         kwargs["tool_choice"] = "auto"
     if extra_body:
         kwargs["extra_body"] = extra_body
-    if stream:
+    # Ollama tidak butuh stream_options dan sebagian versi menolaknya.
+    if stream and provider != "ollama":
         kwargs["stream_options"] = {"include_usage": True}
     return kwargs
 
@@ -1067,7 +1087,7 @@ def stream_completion(
             cancel_event=cancel_event, on_retry=on_retry)
     client = get_client(provider)
     kwargs = _base_kwargs(messages, tools, model, temperature, extra_body,
-                          True, max_tokens)
+                          True, max_tokens, provider=provider)
     _noauth = _headers_tanpa_auth(provider)
     if _noauth:
         kwargs["extra_headers"] = _noauth
@@ -1149,7 +1169,14 @@ def stream_completion(
                             if on_tool_pending:
                                 on_tool_pending(slot["name"])
                         if fn and fn.arguments:
-                            slot["arguments"] += fn.arguments
+                            args = fn.arguments
+                            # Ollama (dan sebagian gateway) mengembalikan
+                            # arguments sebagai objek, bukan string JSON.
+                            # Normalisasi supaya tidak TypeError saat digabung.
+                            if isinstance(args, (dict, list)):
+                                args = _json.dumps(args, ensure_ascii=False)
+                            if isinstance(args, str):
+                                slot["arguments"] += args
                     # Gateway bisa membiarkan SSE terbuka setelah pilihan selesai.
                     # Eksekusi tidak perlu menunggu socket ditutup/read timeout.
                     if finish_reason is not None:

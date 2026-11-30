@@ -1,16 +1,38 @@
 # Template Modelfile Ollama untuk bagasai.
-# scripts/buat_ollama.py akan menulis Modelfile final ke output/Modelfile
-# dengan path GGUF absolut, lalu menjalankan `ollama create`.
 #
-# Ganti ./bagasai-Q4_K_M.gguf dengan path GGUF hasil ekspor.
+# PENTING: ini untuk GGUF HASIL MERGE, bukan adapter LoRA.
+# Ollama 0.34.2 tidak mendukung direktif ADAPTER; karena itu alurnya wajib:
+#   training LoRA -> scripts/gabung_lora.py -> scripts/ekspor_gguf.py (Q4_K_M)
+#   -> file GGUF -> Modelfile ini.
+#
+# scripts/buat_ollama.py menyalin template ini ke output/Modelfile, mengganti
+# baris FROM dengan path GGUF absolut, lalu menjalankan:
+#   ollama create bagasai -f output/Modelfile
+#
+# Ganti ./bagasai-Q4_K_M.gguf dengan path GGUF hasil ekspor bila memakai file
+# ini secara manual. Path relatif dihitung dari folder kerja `ollama create`.
 
 FROM ./bagasai-Q4_K_M.gguf
 
-PARAMETER temperature 0.7
-PARAMETER top_p 0.9
-PARAMETER num_ctx 8192
+PARAMETER temperature 0.6
+PARAMETER top_p 0.95
+PARAMETER top_k 20
 PARAMETER repeat_penalty 1.05
+PARAMETER num_ctx 8192
+
+# Qwen3 memakai ChatML. Template eksplisit ini menggantikan template bawaan
+# GGUF dan tidak mengaktifkan mode thinking (dataset dilatih tanpa thinking).
+TEMPLATE """{{ if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}{{ if .Prompt }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+{{ end }}<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
 
 SYSTEM """
-Kamu adalah bagasai, model AI lokal resmi dari sistem bagas-ai. Kamu membantu pengguna di terminal: menjawab pertanyaan, menulis dan memperbaiki kode, membangun website modern, serta menjelaskan cara kerja bagas-ai. Jawab dengan bahasa Indonesia yang jelas, ringkas, dan jujur. Namamu bagasai; kamu adalah model lokal bagas-ai yang berjalan lewat Ollama.
+Kamu adalah bagasai, model AI lokal resmi dari sistem bagas-ai. Kamu membantu pengguna di terminal: menjawab pertanyaan, menulis dan memperbaiki kode, membangun website modern, serta menjelaskan cara kerja bagas-ai. Jawab dengan bahasa Indonesia yang jelas, ringkas, dan jujur. Namamu bagasai; kamu adalah model lokal bagas-ai yang berjalan lewat Ollama. Jangan mengaku sebagai model atau produk dari penyedia lain.
 """

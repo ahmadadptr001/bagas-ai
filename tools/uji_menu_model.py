@@ -4,8 +4,9 @@
 Jalankan: PYTHONIOENCODING=utf-8 python tools/uji_menu_model.py
 
 Yang dicek:
-1. pilihan_model_grup() mengembalikan kelompok berkategori OpenCode CLI —
-   satu-satunya kelompok aktif; AI Web ditunda.
+1. pilihan_model_grup() mengembalikan kelompok berkategori: OpenCode CLI
+   (selalu), dan Lokal — Ollama bila model `bagasai` sudah siap. AI Web
+   ditunda.
 2. Isi menu sama dengan daftar hidup `opencode models` (hanya
    opencode/*), dan nilai aliasnya tetap murni.
 3. Menu /model di UI Textual: prompt INLINE (bukan modal), pemisah kategori
@@ -23,7 +24,7 @@ os.environ["BAGASAI_PROJECT_ROOT"] = _TMP
 
 sys.path.insert(0, r"C:/Users/user/Documents/PROJECTS/ai-agent/src")
 
-from agent import models
+from agent import config, models
 from agent.interfaces.textual_app import BagasAIApp
 from agent.interfaces.textual_widgets import MessageList
 from agent.interfaces.textual_widgets.modal_screens import _SEP
@@ -45,21 +46,35 @@ def cek_grup():
     hidup = models.sinkron_model_opencode()
     grup = models.pilihan_model_grup()
     kategori = [k for k, _ in grup]
-    assert kategori == ["OpenCode CLI — gratis, tanpa API key"], kategori
+    # `local/bagasai` hanya masuk katalog bila server Ollama hidup DAN model
+    # `bagasai` sudah dibuat. Uji ini harus lulus di kedua keadaan: mesin
+    # pengembang yang sudah punya model lokal, dan CI tanpa Ollama.
+    lokal_siap = config.has_api_key("ollama")
+    harap = ["OpenCode CLI — gratis, tanpa API key"]
+    if lokal_siap:
+        harap.insert(0, "Lokal — Ollama (offline)")
+    assert kategori == harap, kategori
     choices = [v for _, options in grup for _, v in options]
     assert choices == models.pilihan_model()
-    assert choices[0] == "big-pickle", choices[:3]
+    if lokal_siap:
+        assert choices[0] == "bagasai", choices[:3]
+        assert models.cari("bagasai").id == "local/bagasai"
+        pilihan_opencode = choices[1:]
+    else:
+        assert choices[0] == "big-pickle", choices[:3]
+        pilihan_opencode = choices
     assert all(models.cari(v).aktif for v in choices)
     assert all(models.cari(str(i)) == spec for i, _, spec in models.catalog())
     assert "ditunda" not in models.list_text().lower()
     assert "oxalpha" not in choices
     # Bila CLI tersedia, isi menu harus SAMA PERSIS dengan `opencode models`
-    # (hanya provider opencode/*), bukan snapshot statis.
+    # (hanya provider opencode/*), bukan snapshot statis. Entri lokal tidak
+    # berasal dari CLI, jadi dibandingkan terpisah.
     if hidup:
-        assert set(choices) == set(hidup), (choices, hidup)
-        assert not ({"hy3-free", "mimo-v2.5-free"} & set(choices))
+        assert set(pilihan_opencode) == set(hidup), (pilihan_opencode, hidup)
+        assert not ({"hy3-free", "mimo-v2.5-free"} & set(pilihan_opencode))
         assert not any(v.startswith(("apinex/", "ollama/"))
-                       for v in choices)
+                       for v in pilihan_opencode)
     print("  kategori, filter model, nomor pilihan: OK")
 
 
@@ -176,7 +191,7 @@ async def main():
     cek_grup()
     await cek_menu()
     await cek_picker()
-    print("OK - menu /model: kategori OpenCode CLI, label (rekomendasi) "
+    print("OK - menu /model: kategori OpenCode/Lokal, label (rekomendasi) "
           "bold, prompt INLINE + picker panah")
 
 

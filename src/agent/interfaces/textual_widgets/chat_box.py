@@ -888,7 +888,10 @@ class ChatBox(Widget):
     def set_effort_state(self, available: bool, label: str = "", note: str = "") -> None:
         changed = available != self._effort_available
         self._effort_available = available
-        button = self.query_one("#input-effort", Button)
+        try:
+            button = self.query_one("#input-effort", Button)
+        except Exception:  # noqa: BLE001 — status timer bisa jalan sebelum mount
+            return
         button.disabled = self._prompt_mode or not available
         short = label if self.app.size.width >= 60 else ""
         button.label = f"ϟ {short}" if short else "ϟ"

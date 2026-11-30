@@ -23,6 +23,7 @@ TRAIN_FILES = (
     "bagasai_coding.jsonl",
     "bagasai_tools.jsonl",
 )
+PROJECT_FILE = "bagasai_projects.local.jsonl"
 VALID_ROLES = {"system", "user", "assistant", "tool"}
 
 
@@ -212,14 +213,28 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=OUTPUT)
     parser.add_argument("--eval-file", type=Path, default=DATA / "eval.jsonl")
     parser.add_argument("--files", nargs="+", default=None, help="Berkas training")
+    parser.add_argument(
+        "--tanpa-projects", action="store_true",
+        help=f"Jangan muat {PROJECT_FILE} walau tersedia.",
+    )
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--min-val", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-seq-length", type=int, default=1536)
     args = parser.parse_args()
 
-    files = args.files or list(TRAIN_FILES)
+    files = list(args.files or TRAIN_FILES)
     data_dir: Path = args.data_dir
+    project_path = data_dir / PROJECT_FILE
+    if args.files is None and not args.tanpa_projects:
+        if project_path.is_file():
+            files.append(PROJECT_FILE)
+            print(f"[i] memuat dataset project lokal: {project_path.name}")
+        else:
+            print(
+                f"[i] {PROJECT_FILE} tidak ada; hanya memakai dataset dasar. "
+                "Jalankan scripts/panen_proyek.py untuk membuatnya."
+            )
     output_dir: Path = args.output_dir
     eval_path: Path = args.eval_file
     if not eval_path.is_absolute() and not eval_path.is_file():

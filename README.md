@@ -116,17 +116,22 @@ Wizard akan:
 2. Menyimpan semuanya secara aman ke config global.
 
 > Tidak ada API key yang diminta: model yang tersedia berjalan gratis lewat
-> CLI OpenCode. Config global tersimpan di `~/.bagasai/` (Windows:
-> `C:\Users\<nama>\.bagasai\`).
+> CLI OpenCode atau lokal lewat Ollama. Config global tersimpan di
+> `~/.bagasai/` (Windows: `C:\Users\<nama>\.bagasai\`).
 
-### Model gratis lewat CLI OpenCode
+### Model gratis: OpenCode CLI dan Ollama lokal
 
-Seluruh model aktif **gratis TANPA API key** lewat CLI `opencode run`.
-Syaratnya cuma satu: binary `opencode` ada di PATH (`npm i -g opencode-ai`).
-Katalog `/model` mengikuti daftar hidup `opencode models` — hanya model
-provider `opencode/*` yang ditampilkan; provider lain (mis. apinex/ollama)
-diabaikan. Daftar disegarkan saat `/model` dibuka, jadi model baru langsung
-muncul tanpa restart.
+Jalur utama **gratis TANPA API key** adalah CLI `opencode run`. Syaratnya cuma
+satu: binary `opencode` ada di PATH (`npm i -g opencode-ai`). Katalog `/model`
+mengikuti daftar hidup `opencode models` — hanya model provider `opencode/*`
+yang ditampilkan; provider lain diabaikan. Daftar disegarkan saat `/model`
+dibuka, jadi model baru langsung muncul tanpa restart.
+
+Katalog juga menampilkan **`bagasai (lokal)`** bila server Ollama hidup dan
+model `bagasai` sudah dibuat. Model ini adalah hasil fine-tuning Qwen3-8B
+milik proyek ini; panduan membuat dan memasangnya ada di
+[`fine-tuning/KAGGLE.md`](fine-tuning/KAGGLE.md). Bila model lokal belum ada,
+katalog tetap memakai `opencode/*` tanpa menimpa preferensi.
 
 ```bash
 npm i -g opencode-ai
@@ -323,7 +328,10 @@ Semua opsional — model aktif tidak membutuhkan API key. Disimpan di
 
 | Variabel | Keterangan |
 |---|---|
-| `CHAT_MODEL` | Model chat default (`opencode/big-pickle`). Ganti kapan pun lewat `/model`. |
+| `CHAT_MODEL` | Model chat default (`local/bagasai` bila Ollama siap; bila belum, otomatis jatuh ke `opencode/big-pickle`). Ganti kapan pun lewat `/model`. |
+| `OLLAMA_HOST` | Alamat server Ollama (default `http://127.0.0.1:11434`). |
+| `OLLAMA_MODEL` | Nama model Ollama untuk `local/bagasai` (default `bagasai`). |
+| `OLLAMA_READ_TIMEOUT` | Batas baca streaming Ollama (default 300 detik; CPU bisa lebih lambat). |
 | `OPENCODE_API_KEY` | Opsional — hanya untuk kuota akun/cadangan HTTP. Jalur utama lewat CLI `opencode run` tanpa key. |
 | `BAGASAI_TTFT_TIMEOUT` | Batas baca streaming penyedia API (default 300 detik). |
 | `CONNECTOR_BROWSER_CHANNEL` | Browser yang dipakai connector: `brave` (default), `chrome`, `chrome-beta`, `msedge`. Kalau yang diminta belum terpasang, browser asli lain dipakai otomatis. Tiap browser punya profil login sendiri, jadi berganti berarti login ulang. |

@@ -7,3 +7,7 @@ __pycache__/
 *.safetensors
 wandb/
 .cache/
+
+# Data project lokal: berisi kode pengguna, jangan pernah di-commit.
+data/*.local.jsonl
+data/*.local.json

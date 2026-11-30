@@ -62,19 +62,21 @@ def _get_bool(name: str, default: bool) -> bool:
 
 
 # --- Model ---
-# bagas-ai mendukung DUA jalur model:
+# bagas-ai mendukung TIGA jalur model:
 #  1. Browser-based (web/...) — login sekali lewat Chrome, kredensial milik
 #     sendiri. Seluruh entrinya sedang DITUNDA (models._DITUNDA).
 #  2. CLI OpenCode (opencode/...) — GRATIS lewat `opencode run` (butuh binary
 #     `opencode` di PATH; OPENCODE_API_KEY tidak disyaratkan — models.py).
+#  3. Ollama lokal (local/bagasai) — model hasil fine-tuning, lewat endpoint
+#     OpenAI-compatible di http://127.0.0.1:11434/v1.
 #
 # Model API NVIDIA dan OpenRouter sudah DIHAPUS dari katalog. Variabel di bawah
 # hanya dipertahankan sebagai jaring pengaman untuk sisa kode penyedia di
 # llm.py; jangan menganggapnya sebagai jalur yang didukung.
 #
-# Default: opencode/big-pickle (CLI, tanpa API key). Bawaan tidak boleh
-# menunjuk model yang ditunda/hilang, sebab spec_for_id akan memetakannya
-# diam-diam ke model lain. Pilih lewat /model; pilihan terakhir tersimpan.
+# Default: local/bagasai bila server Ollama hidup DAN model `bagasai` sudah
+# dibuat; bila belum, spec_for_id memetakan ke model siap pertama (openCode).
+# Pilih lewat /model; pilihan terakhir tersimpan.
 NVIDIA_API_KEY: str = os.getenv("NVIDIA_API_KEY", "").strip()
 NVIDIA_BASE_URL: str = os.getenv("NVIDIA_BASE_URL", "https://integrate.api.nvidia.com/v1").strip()
 OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "").strip()
@@ -89,6 +91,15 @@ OPENROUTER_BASE_URL: str = os.getenv(
 OPENCODE_API_KEY: str = os.getenv("OPENCODE_API_KEY", "").strip()
 OPENCODE_BASE_URL: str = os.getenv(
     "OPENCODE_BASE_URL", "https://opencode.ai/zen/v1").strip()
+# Ollama lokal: dipakai model `local/bagasai` hasil fine-tuning. Basis tanpa
+# /v1 untuk probe /api/tags; klien OpenAI memakai /v1 di bawah.
+OLLAMA_HOST: str = os.getenv(
+    "OLLAMA_HOST", "http://127.0.0.1:11434").strip().rstrip("/")
+OLLAMA_BASE_URL: str = os.getenv(
+    "OLLAMA_BASE_URL", f"{OLLAMA_HOST}/v1").strip().rstrip("/")
+OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "bagasai").strip() or "bagasai"
+OLLAMA_READ_TIMEOUT: float = max(
+    1.0, float(os.getenv("OLLAMA_READ_TIMEOUT", "300")))
 
 
 def _baca_key_opencode() -> str:
@@ -145,9 +156,10 @@ if not OPENCODE_API_KEY:
 NVIDIA_DEFAULT_MODEL: str = os.getenv(
     "NVIDIA_DEFAULT_MODEL", "nvidia/nemotron-3-ultra-550b-a55b").strip()
 
-CHAT_MODEL: str = os.getenv("CHAT_MODEL", "opencode/big-pickle").strip()
-if not CHAT_MODEL.startswith(("web/", "opencode/")):
-    CHAT_MODEL = "opencode/big-pickle"
+CHAT_MODEL: str = os.getenv("CHAT_MODEL", "local/bagasai").strip()
+_ALLOWED_PREFIX = ("web/", "opencode/", "local/")
+if not CHAT_MODEL.startswith(_ALLOWED_PREFIX):
+    CHAT_MODEL = "local/bagasai"
 
 # --- Telegram ---
 TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -364,6 +376,7 @@ _PROVIDER_KEY_ENV = {
     "nvidia": "NVIDIA_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
     "opencode": "OPENCODE_API_KEY",
+    "ollama": "OLLAMA_HOST",
 }
 
 
@@ -384,6 +397,62 @@ def opencode_cli_tersedia() -> bool:
     return _opencode_cli_ada
 
 
+_ollama_status: tuple[float, bool] | None = None
+
+
+def _cocok_model_ollama(nama: str, target: str) -> bool:
+    """True bila `nama` dari /api/tags merujuk model yang diminta.
+
+    Ollama menambahkan tag `:latest` saat nama polos didaftarkan, jadi
+    `bagasai` harus cocok dengan `bagasai:latest`; sebaliknya `bagasai:q4`
+    hanya cocok persis.
+    """
+    if nama == target:
+        return True
+    if ":" not in target:
+        return nama.split(":", 1)[0] == target
+    return False
+
+
+def ollama_tersedia() -> bool:
+    """True bila server Ollama hidup DAN model OLLAMA_MODEL sudah dibuat.
+
+    Dicek lewat /api/tags dengan timeout pendek lalu di-cache 15 detik:
+    fungsi ini dipanggil saat import katalog, jadi tidak boleh menahan
+    startup ketika Ollama mati. Server hidup tetapi model belum ada tetap
+    dianggap belum siap — memilih model yang belum dibuat hanya akan gagal
+    saat giliran pertama.
+    """
+    global _ollama_status
+    import time
+    sekarang = time.monotonic()
+    if _ollama_status is not None and sekarang - _ollama_status[0] < 15:
+        return _ollama_status[1]
+
+    siap = False
+    if OLLAMA_HOST:
+        try:
+            import json
+            import urllib.request
+            with urllib.request.urlopen(
+                f"{OLLAMA_HOST}/api/tags", timeout=1.0
+            ) as resp:
+                data = json.loads(resp.read(2_000_000).decode("utf-8"))
+            models = data.get("models") if isinstance(data, dict) else []
+            siap = any(
+                isinstance(m, dict)
+                and any(
+                    _cocok_model_ollama(str(m.get(k) or ""), OLLAMA_MODEL)
+                    for k in ("name", "model")
+                )
+                for m in models or []
+            )
+        except Exception:  # noqa: BLE001 — probe, bukan syarat startup
+            siap = False
+    _ollama_status = (sekarang, siap)
+    return siap
+
+
 def has_api_key(provider: str = "") -> bool:
     """True bila penyedia itu SIAP dipakai (kunci terisi, atau CLI tersedia).
 
@@ -399,10 +468,13 @@ def has_api_key(provider: str = "") -> bool:
         return bool(OPENROUTER_API_KEY)
     if provider == "opencode":
         return opencode_cli_tersedia() or bool(OPENCODE_API_KEY)
+    if provider == "ollama":
+        return ollama_tersedia()
     if provider == "nvidia":
         return bool(NVIDIA_API_KEY)
     return (bool(NVIDIA_API_KEY) or bool(OPENROUTER_API_KEY)
-            or opencode_cli_tersedia() or bool(OPENCODE_API_KEY))
+            or opencode_cli_tersedia() or bool(OPENCODE_API_KEY)
+            or ollama_tersedia())
 
 
 def require_api_key(provider: str = "") -> None:
@@ -421,6 +493,13 @@ def require_api_key(provider: str = "") -> None:
             "`opencode` tidak ditemukan di PATH. Install dulu "
             "(npm i -g opencode-ai), atau isi OPENCODE_API_KEY untuk "
             f"jalur cadangan HTTP di {ENV_FILE}."
+        )
+    if provider == "ollama":
+        raise RuntimeError(
+            f"Model lokal butuh server Ollama di {OLLAMA_HOST} dan model "
+            f"`{OLLAMA_MODEL}` yang sudah dibuat. Jalankan `ollama serve`, "
+            "lalu buat modelnya: `python fine-tuning/scripts/buat_ollama.py "
+            "--gguf <file.gguf> --jalankan` (lihat fine-tuning/KAGGLE.md)."
         )
     raise RuntimeError(
         f"Model ini lewat API dan butuh {env_name}, yang belum diisi. "
