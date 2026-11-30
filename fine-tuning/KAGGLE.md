@@ -163,6 +163,10 @@ Setelah semua sel selesai:
 C:\Users\user\Documents\PROJECTS\ai-agent\fine-tuning\output\bagasai-Q4_K_M.gguf
 ```
 
+> File di `/kaggle/working` tersedia selama sesi. Agar tersimpan sebagai
+> Output notebook, klik **Save Version** → **Save & Run All** setelah selesai.
+> Jangan menutup sesi sebelum GGUF diunduh.
+
 Verifikasi checksum di PowerShell:
 
 ```powershell
