@@ -208,6 +208,11 @@ python scripts/latih_lora.py --config configs/bagasai-lora.yaml
 
 Jika VRAM 16 GB terasa sempit, kecilkan `max_seq_length` ke `768`
 (notebook Kaggle memakai `1024`) dan naikkan `gradient_accumulation_steps`.
+
+`dtype: auto` di config memilih **fp16** untuk T4/V100 (compute capability
+< 8.0) dan **bf16** untuk A100/L4/RTX 30+. Jangan memaksa `--dtype bf16` di T4:
+kernel TRL memakai `torch.addmm(..., out_dtype=torch.float32)` yang untuk bf16
+hanya didukung sm_80+.
 Dataset project lokal tidak ikut repo:
 unggah `bagasai_projects.local.jsonl` sebagai Kaggle Dataset privat, lalu
 salin ke `fine-tuning/data/` sebelum `siapkan_data.py`.

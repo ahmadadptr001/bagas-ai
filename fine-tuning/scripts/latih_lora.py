@@ -33,6 +33,7 @@ DEFAULTS = {
     "save_strategy": "epoch",
     "save_total_limit": 2,
     "load_in_4bit": True,
+    "dtype": "auto",
     "lora_r": 16,
     "lora_alpha": 32,
     "lora_dropout": 0.05,
@@ -64,6 +65,41 @@ def hitung_baris(path: Path) -> int:
     return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
 
 
+def pilih_dtype(torch, cuda: bool, pilihan: str):
+    """Pilih dtype training yang benar-benar didukung GPU.
+
+    T4 (compute capability 7.5) melaporkan ``is_bf16_supported() == True``
+    karena PyTorch bisa mengemulasikan bf16, tetapi kernel TRL memakai
+    ``torch.addmm(..., out_dtype=torch.float32)`` yang baru didukung native
+    pada sm_80+. Karena itu bf16 hanya dipakai bila capability >= 8.0.
+    """
+    pilihan = (pilihan or "auto").lower()
+    if pilihan not in {"auto", "fp16", "bf16", "fp32"}:
+        raise SystemExit(
+            f"--dtype tidak dikenal: {pilihan}. Pilih auto, fp16, bf16, atau fp32."
+        )
+    if pilihan == "fp32":
+        return torch.float32
+    if not cuda:
+        if pilihan in {"fp16", "bf16"}:
+            print(f"[!] {pilihan} diminta tanpa CUDA; memakai float32.")
+        return torch.float32
+
+    major, minor = torch.cuda.get_device_capability()
+    if pilihan == "bf16":
+        if major < 8:
+            raise SystemExit(
+                f"bf16 tidak didukung GPU compute capability {major}.{minor}; "
+                "butuh 8.0+. Gunakan --dtype fp16 atau auto."
+            )
+        return torch.bfloat16
+    if pilihan == "fp16":
+        return torch.float16
+    if major >= 8 and torch.cuda.is_bf16_supported():
+        return torch.bfloat16
+    return torch.float16
+
+
 def buat_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Latih adapter LoRA/QLoRA bagasai (Qwen3-8B).",
@@ -80,6 +116,12 @@ def buat_parser() -> argparse.ArgumentParser:
     p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--grad-accum", type=int, default=None)
     p.add_argument("--learning-rate", type=float, default=None)
+    p.add_argument(
+        "--dtype",
+        choices=["auto", "fp16", "bf16", "fp32"],
+        default=None,
+        help="dtype training; auto memilih fp16 di T4/V100 dan bf16 di sm_80+",
+    )
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--no-4bit", action="store_true", help="Matikan QLoRA 4-bit")
     p.add_argument(
@@ -124,6 +166,8 @@ def main() -> int:
         cfg["gradient_accumulation_steps"] = args.grad_accum
     if args.learning_rate is not None:
         cfg["learning_rate"] = args.learning_rate
+    if args.dtype is not None:
+        cfg["dtype"] = args.dtype
     if args.seed is not None:
         cfg["seed"] = args.seed
     if args.no_4bit:
@@ -146,6 +190,7 @@ def main() -> int:
         print(f"[dry-run] max_length  : {cfg['max_seq_length']}")
         print(f"[dry-run] epochs      : {cfg['num_train_epochs']} (max_steps={args.max_steps})")
         print(f"[dry-run] 4bit        : {cfg['load_in_4bit']}")
+        print(f"[dry-run] dtype       : {cfg['dtype']}")
         print(f"[dry-run] prequantized: {args.prequantized}")
         print("[dry-run] model tidak dimuat.")
         return 0
@@ -189,9 +234,13 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
     grad_ckpt = cuda or use_4bit
     if cuda:
         torch.backends.cuda.matmul.allow_tf32 = True
-    dtype = torch.float32
+    dtype = pilih_dtype(torch, cuda, str(cfg.get("dtype", "auto")))
     if cuda:
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        major, minor = torch.cuda.get_device_capability()
+        print(
+            f"[i] GPU {torch.cuda.get_device_name(0)} cc {major}.{minor} "
+            f"-> dtype {str(dtype).replace('torch.', '')}"
+        )
 
     max_seq_length = int(cfg["max_seq_length"])
     output_dir.mkdir(parents=True, exist_ok=True)

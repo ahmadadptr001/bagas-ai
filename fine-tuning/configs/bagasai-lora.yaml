@@ -20,6 +20,9 @@ save_total_limit: 2
 
 # QLoRA 4-bit: wajib GPU CUDA. Set false hanya untuk model kecil/CPU.
 load_in_4bit: true
+# auto: fp16 di T4/V100 (sm < 8.0), bf16 di A100/L4/RTX 30+ (sm >= 8.0).
+# Jangan paksa bf16 di T4; kernel TRL butuh sm_80+ untuk bf16 -> fp32.
+dtype: auto
 lora_r: 16
 lora_alpha: 32
 lora_dropout: 0.05
