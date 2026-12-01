@@ -226,12 +226,12 @@ MODELS: dict[str, ModelSpec] = {
     # GGUF bisa diganti tanpa mengubah ID internal `local/bagasai`.
     "bagasai": ModelSpec(
         id="local/bagasai",
-        label="bagasai (lokal)",
+        label="bagasai (bawaan)",
         provider="ollama",
         api_model=config.OLLAMA_MODEL,
         multimodal=False,
-        note=("Model default bagas-ai hasil fine-tuning Qwen3-8B — "
-              "berjalan offline lewat Ollama"),
+        note=("Model bawaan bagas-ai hasil fine-tuning Qwen3-8B — "
+              "gratis, berjalan lewat Ollama"),
         max_tokens=8192,
         rekomendasi=True,
     ),
@@ -906,11 +906,11 @@ def _varian_layanan() -> dict[str, list[tuple[str, str]]]:
 def kategori_model(spec: ModelSpec) -> str:
     """Nama kategori model di menu /model — PEMISAH antar kelompok.
 
-    Tiga kelompok: Ollama lokal, OpenCode CLI (gratis, tanpa API key), dan AI
-    web (browser). Urutan kemunculannya mengikuti urutan MODELS, jadi kategori
-    tak perlu didaftarkan terpisah."""
+    Tiga kelompok: model bawaan (Ollama), OpenCode CLI (gratis, tanpa API
+    key), dan AI web (browser). Urutan kemunculannya mengikuti urutan MODELS,
+    jadi kategori tak perlu didaftarkan terpisah."""
     if spec.provider == "ollama":
-        return "Lokal — Ollama (offline)"
+        return "Model bawaan — free"
     if spec.provider == "opencode":
         return "OpenCode CLI — gratis, tanpa API key"
     if spec.is_web:
@@ -1008,10 +1008,7 @@ def list_text(current_id: str | None = None) -> str:
         kat = kategori_model(MODELS[key])
         if kat not in kategori:
             kategori.append(kat)
-    if len(kategori) == 1:
-        lines = [f"Model tersedia — {kategori[0]}:"]
-    else:
-        lines = ["Model tersedia:"]
+    lines = ["Model tersedia:"]
     for i, key in enumerate(_ORDER, start=1):
         spec = MODELS[key]
         tag = f"  [{spec.note}]" if spec.note else ""

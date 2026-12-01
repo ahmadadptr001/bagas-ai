@@ -372,7 +372,7 @@ Setelah `ollama create bagasai` berhasil:
 ```powershell
 ollama list                      # pastikan bagasai ada
 python scripts\uji_model.py      # uji identitas lewat Ollama
-bagas-ai                         # /model -> bagasai (lokal)
+bagas-ai                         # /model -> bagasai (bawaan)
 ```
 
 Untuk memaksa model lain, isi `CHAT_MODEL=opencode/big-pickle` di

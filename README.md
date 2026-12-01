@@ -127,7 +127,7 @@ mengikuti daftar hidup `opencode models` — hanya model provider `opencode/*`
 yang ditampilkan; provider lain diabaikan. Daftar disegarkan saat `/model`
 dibuka, jadi model baru langsung muncul tanpa restart.
 
-Katalog juga menampilkan **`bagasai (lokal)`** bila server Ollama hidup dan
+Katalog juga menampilkan **`bagasai (bawaan)`** bila server Ollama hidup dan
 model `bagasai` sudah dibuat. Model ini adalah hasil fine-tuning Qwen3-8B
 milik proyek ini; panduan membuat dan memasangnya ada di
 [`fine-tuning/KAGGLE.md`](fine-tuning/KAGGLE.md). Bila model lokal belum ada,

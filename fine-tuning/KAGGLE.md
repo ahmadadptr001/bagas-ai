@@ -242,11 +242,11 @@ bagas-ai
 /model
 ```
 
-`bagasai (lokal)` hanya muncul bila server Ollama hidup **dan** model `bagasai`
+`bagasai (bawaan)` hanya muncul bila server Ollama hidup **dan** model `bagasai`
 sudah dibuat. Bila belum, katalog tetap memakai `opencode/*`; preferensi tidak
 ditimpa, jadi bagasai otomatis tersedia setelah modelnya dibuat.
 
-Pilih `bagasai (lokal)` sekali. Preferensi tersimpan di
+Pilih `bagasai (bawaan)` sekali. Preferensi tersimpan di
 `~/.bagasai/prefs.json`.
 
 Uji identitas lewat skrip:
@@ -308,5 +308,5 @@ tidak memberikan skema tool.
 - [ ] `ollama create bagasai` berhasil.
 - [ ] `ollama run bagasai "Siapa kamu?"` menyebut **bagasai**.
 - [ ] Uji coding Expo/Next.js dan tool calling lewat bagas-ai.
-- [ ] `/model` menampilkan `bagasai (lokal)` dan bisa dipilih.
+- [ ] `/model` menampilkan `bagasai (bawaan)` dan bisa dipilih.
 - [ ] Dataset project tetap **tidak** di-commit ke repo publik.

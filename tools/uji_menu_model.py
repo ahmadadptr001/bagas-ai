@@ -5,7 +5,7 @@ Jalankan: PYTHONIOENCODING=utf-8 python tools/uji_menu_model.py
 
 Yang dicek:
 1. pilihan_model_grup() mengembalikan kelompok berkategori: OpenCode CLI
-   (selalu), dan Lokal — Ollama bila model `bagasai` sudah siap. AI Web
+   (selalu), dan Model bawaan — free bila model `bagasai` sudah siap. AI Web
    ditunda.
 2. Isi menu sama dengan daftar hidup `opencode models` (hanya
    opencode/*), dan nilai aliasnya tetap murni.
@@ -52,7 +52,7 @@ def cek_grup():
     lokal_siap = config.has_api_key("ollama")
     harap = ["OpenCode CLI — gratis, tanpa API key"]
     if lokal_siap:
-        harap.insert(0, "Lokal — Ollama (offline)")
+        harap.insert(0, "Model bawaan — free")
     assert kategori == harap, kategori
     choices = [v for _, options in grup for _, v in options]
     assert choices == models.pilihan_model()
@@ -191,8 +191,8 @@ async def main():
     cek_grup()
     await cek_menu()
     await cek_picker()
-    print("OK - menu /model: kategori OpenCode/Lokal, label (rekomendasi) "
-          "bold, prompt INLINE + picker panah")
+    print("OK - menu /model: kategori OpenCode/Model bawaan, label "
+          "(rekomendasi) bold, prompt INLINE + picker panah")
 
 
 asyncio.run(main())
