@@ -280,6 +280,7 @@ tidak memberikan skema tool.
 |---|---|
 | `CUDA out of memory` | Turunkan `MAX_SEQ_LENGTH` ke **768**, pastikan `BATCH_SIZE=1`, `GRAD_ACCUM=8`. Tutup notebook GPU lain. |
 | `gemm input type at::BFloat16 ... compute capability 8.0` | T4 (cc 7.5) tidak mendukung bf16 native untuk kernel TRL. `--dtype auto` sekarang otomatis memakai **fp16** di T4; jangan paksa `--dtype bf16`. Setelah `git pull`, jalankan ulang sel `pip install -r requirements-finetune.txt`. |
+| `_amp_foreach_non_finite_check_and_unscale_cuda not implemented for 'BFloat16'` | Adapter LoRA dibuat PEFT mengikuti dtype checkpoint (bf16), padahal training fp16. Skrip sekarang memaksa parameter trainable ke **fp32** dan mencetak `dtype parameter trainable`. Pull versi terbaru lalu ulangi training. |
 | Merge berhenti: `RAM tersedia ... < 24 GB` | Kaggle GPU hanya ~29 GB dan sebagian terpakai. Jalankan merge di notebook **CPU** Kaggle, atau pastikan tidak ada proses training. `--force` hanya bila yakin RAM cukup. |
 | `/kaggle/working` penuh | Hapus model merged/GGUF f16 di `/kaggle/temp`, jangan di working. Notebook sudah menghapus intermediate; kalau gagal di tengah, hapus manual. |
 | `Internet` mati | Settings → Internet → On. Wajib untuk clone GitHub dan unduh Qwen3-8B. |

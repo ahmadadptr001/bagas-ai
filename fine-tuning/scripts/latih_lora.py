@@ -306,6 +306,21 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
         ],
     )
     model = get_peft_model(model, lora)
+
+    # PEFT membuat adapter mengikuti dtype checkpoint (Qwen3 = bf16), bukan
+    # dtype compute fp16. Di T4, GradScaler fp16 tidak bisa meng-unscale grad
+    # bf16 ("_amp_foreach_non_finite_check_and_unscale_cuda" not implemented).
+    # Paksa semua parameter trainable ke fp32; bobot dasar tetap 4-bit.
+    for _, param in model.named_parameters():
+        if param.requires_grad and param.dtype != torch.float32:
+            param.data = param.data.to(torch.float32)
+
+    from collections import Counter
+
+    dtypes_trainable = Counter(
+        str(param.dtype) for param in model.parameters() if param.requires_grad
+    )
+    print(f"[i] dtype parameter trainable: {dict(dtypes_trainable)}")
     model.print_trainable_parameters()
 
     def _format(example: dict) -> dict:
