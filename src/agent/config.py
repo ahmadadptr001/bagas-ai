@@ -397,7 +397,9 @@ def opencode_cli_tersedia() -> bool:
     return _opencode_cli_ada
 
 
-_ollama_status: tuple[float, bool] | None = None
+# Hasil probe /api/tags: (waktu_monotonic, nama model | None).
+# None = server tidak merespons; frozenset kosong = server hidup tanpa model.
+_ollama_status: tuple[float, frozenset[str] | None] | None = None
 
 
 def _cocok_model_ollama(nama: str, target: str) -> bool:
@@ -414,14 +416,13 @@ def _cocok_model_ollama(nama: str, target: str) -> bool:
     return False
 
 
-def ollama_tersedia() -> bool:
-    """True bila server Ollama hidup DAN model OLLAMA_MODEL sudah dibuat.
+def _daftar_model_ollama() -> frozenset[str] | None:
+    """Nama semua model di /api/tags, atau None bila server tak merespons.
 
-    Dicek lewat /api/tags dengan timeout pendek lalu di-cache 15 detik:
+    Satu probe dipakai untuk SELURUH model lokal (katalog kini bisa memuat
+    lebih dari satu: bagasai dan bonsai-2:2b). Hasilnya di-cache 15 detik:
     fungsi ini dipanggil saat import katalog, jadi tidak boleh menahan
-    startup ketika Ollama mati. Server hidup tetapi model belum ada tetap
-    dianggap belum siap — memilih model yang belum dibuat hanya akan gagal
-    saat giliran pertama.
+    startup ketika Ollama mati.
     """
     global _ollama_status
     import time
@@ -429,7 +430,8 @@ def ollama_tersedia() -> bool:
     if _ollama_status is not None and sekarang - _ollama_status[0] < 15:
         return _ollama_status[1]
 
-    siap = False
+    daftar: set[str] = set()
+    hidup = False
     if OLLAMA_HOST:
         try:
             import json
@@ -438,19 +440,42 @@ def ollama_tersedia() -> bool:
                 f"{OLLAMA_HOST}/api/tags", timeout=1.0
             ) as resp:
                 data = json.loads(resp.read(2_000_000).decode("utf-8"))
-            models = data.get("models") if isinstance(data, dict) else []
-            siap = any(
-                isinstance(m, dict)
-                and any(
-                    _cocok_model_ollama(str(m.get(k) or ""), OLLAMA_MODEL)
-                    for k in ("name", "model")
-                )
-                for m in models or []
-            )
+            hidup = isinstance(data, dict)
+            models = data.get("models") if hidup else []
+            for m in models or []:
+                if not isinstance(m, dict):
+                    continue
+                for k in ("name", "model"):
+                    nama = str(m.get(k) or "").strip()
+                    if nama:
+                        daftar.add(nama)
         except Exception:  # noqa: BLE001 — probe, bukan syarat startup
-            siap = False
-    _ollama_status = (sekarang, siap)
-    return siap
+            hidup = False
+    hasil = frozenset(daftar) if hidup else None
+    _ollama_status = (sekarang, hasil)
+    return hasil
+
+
+def ollama_server_aktif() -> bool:
+    """True bila server Ollama menjawab /api/tags (model apa pun)."""
+    return _daftar_model_ollama() is not None
+
+
+def ollama_model_tersedia(nama: str) -> bool:
+    """True bila model `nama` benar-benar terpasang di server Ollama.
+
+    Server hidup tetapi model belum ada tetap dianggap belum siap — memilih
+    model yang belum dibuat hanya akan gagal saat giliran pertama.
+    """
+    daftar = _daftar_model_ollama()
+    if not daftar:
+        return False
+    return any(_cocok_model_ollama(v, nama) for v in daftar)
+
+
+def ollama_tersedia() -> bool:
+    """True bila server Ollama hidup DAN model OLLAMA_MODEL sudah dibuat."""
+    return ollama_model_tersedia(OLLAMA_MODEL)
 
 
 def has_api_key(provider: str = "") -> bool:
@@ -469,12 +494,15 @@ def has_api_key(provider: str = "") -> bool:
     if provider == "opencode":
         return opencode_cli_tersedia() or bool(OPENCODE_API_KEY)
     if provider == "ollama":
-        return ollama_tersedia()
+        # Cukup SERVER-nya hidup: model lokal mana yang benar-benar ada
+        # diperiksa per entri katalog (models._model_siap), karena katalog
+        # kini memuat lebih dari satu model Ollama.
+        return ollama_server_aktif()
     if provider == "nvidia":
         return bool(NVIDIA_API_KEY)
     return (bool(NVIDIA_API_KEY) or bool(OPENROUTER_API_KEY)
             or opencode_cli_tersedia() or bool(OPENCODE_API_KEY)
-            or ollama_tersedia())
+            or ollama_server_aktif())
 
 
 def require_api_key(provider: str = "") -> None:
@@ -496,10 +524,11 @@ def require_api_key(provider: str = "") -> None:
         )
     if provider == "ollama":
         raise RuntimeError(
-            f"Model lokal butuh server Ollama di {OLLAMA_HOST} dan model "
-            f"`{OLLAMA_MODEL}` yang sudah dibuat. Jalankan `ollama serve`, "
-            "lalu buat modelnya: `python fine-tuning/scripts/buat_ollama.py "
-            "--gguf <file.gguf> --jalankan` (lihat fine-tuning/KAGGLE.md)."
+            f"Model lokal butuh server Ollama di {OLLAMA_HOST} yang "
+            "merespons. Jalankan `ollama serve`, lalu pastikan modelnya "
+            "sudah terpasang (`ollama list`). Untuk bagasai: "
+            "`python fine-tuning/scripts/buat_ollama.py --gguf <file.gguf> "
+            "--jalankan` (lihat fine-tuning/KAGGLE.md)."
         )
     raise RuntimeError(
         f"Model ini lewat API dan butuh {env_name}, yang belum diisi. "

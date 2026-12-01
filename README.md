@@ -130,8 +130,12 @@ dibuka, jadi model baru langsung muncul tanpa restart.
 Katalog juga menampilkan **`bagasai (bawaan)`** bila server Ollama hidup dan
 model `bagasai` sudah dibuat. Model ini adalah hasil fine-tuning Qwen3-8B
 milik proyek ini; panduan membuat dan memasangnya ada di
-[`fine-tuning/KAGGLE.md`](fine-tuning/KAGGLE.md). Bila model lokal belum ada,
-katalog tetap memakai `opencode/*` tanpa menimpa preferensi.
+[`fine-tuning/KAGGLE.md`](fine-tuning/KAGGLE.md). Bila model vision 2B
+`bonsai-2:2b` juga terpasang (`ollama pull bonsai-2:2b`), ia muncul sebagai
+**`bonsai-2:2b (vision)`** — ringan, bisa menerima gambar, dan cocok untuk
+tugas singkat; untuk tugas agen sehari-hari tetap pilih bagasai atau
+`opencode/*`. Bila model lokal belum ada, katalog tetap memakai `opencode/*`
+tanpa menimpa preferensi.
 
 ```bash
 npm i -g opencode-ai

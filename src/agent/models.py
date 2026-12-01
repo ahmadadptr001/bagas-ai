@@ -2,9 +2,10 @@
 
 bagas-ai punya TIGA jalur model yang cara kerjanya berbeda mendasar:
 
-  1. LOKAL OLLAMA (`local/...`) — model `bagasai` hasil fine-tuning Qwen3-8B,
-     dilayani Ollama di http://127.0.0.1:11434/v1 (protokol OpenAI-compatible).
-     Hanya tampil di katalog bila server hidup dan modelnya sudah dibuat.
+  1. LOKAL OLLAMA (`local/...`) — `bagasai` (hasil fine-tuning Qwen3-8B) dan
+     `bonsai-2:2b` (vision 2B). Dilayani Ollama di
+     http://127.0.0.1:11434/v1 (protokol OpenAI-compatible). Tiap entri hanya
+     tampil bila server hidup DAN modelnya sendiri sudah dibuat.
   2. CONNECTOR WEB (`web/...`) — antarmuka chat berbasis browser lewat
      Playwright memakai akun pengguna sendiri. Konteks dipegang SITUSNYA,
      tool dipanggil lewat protokol teks [[TOOL]], dan /effort berarti
@@ -50,9 +51,12 @@ EFFORT_INFO: dict[str, tuple[str, str, str]] = {
     "mendalam": ("Mendalam", "berpikir penuh — untuk soal kompleks (lebih lambat)", "🔬"),
 }
 
-# nama internal -> nilai yang dikirim sebagai chat_template_kwargs.reasoning_effort
+# nama internal -> nilai yang dikirim ke endpoint yang memakai effort_param.
+# "langsung" -> "none" dipakai model yang thinking-nya harus dimatikan agar
+# jawaban tidak habis di pikiran (TERUKUR di bonsai-2:2b lewat Ollama).
 _EFFORT_API: dict[str, str] = {
     "ringkas": "low", "seimbang": "medium", "mendalam": "high",
+    "langsung": "none",
 }
 
 
@@ -235,6 +239,23 @@ MODELS: dict[str, ModelSpec] = {
         max_tokens=8192,
         rekomendasi=True,
     ),
+    # Model vision lokal ringan, bukan pengganti bagasai: 2B, cepat, dipakai
+    # untuk gambar dan tugas singkat. Thinking-nya WAJIB dimatikan lewat
+    # reasoning_effort="none" — TERUKUR: tanpa itu seluruh max_tokens habis
+    # untuk pikiran dan `content` pulang kosong (finish_reason "length").
+    "bonsai": ModelSpec(
+        id="local/bonsai-2b",
+        label="bonsai-2:2b (vision)",
+        provider="ollama",
+        api_model="bonsai-2:2b",
+        multimodal=True,
+        note=("Vision lokal 2B — ringan & cepat untuk gambar; "
+              "bukan pengganti bagasai untuk tugas agen"),
+        effort_param="reasoning_effort",
+        effort_levels=("langsung",),
+        effort_default="langsung",
+        max_tokens=4096,
+    ),
 
     # --- jalur OpenCode CLI (`opencode run`) --------------------------------
     # TERUKUR 2026-09-23: akses HTTP anonim ke Zen sudah DITUTUP penyedianya
@@ -395,11 +416,23 @@ MODELS = {k: (v if k not in _DITUNDA else
 #      hidup dipakai — mis. big-pickle tetap punya catatan aslinya.
 _MODEL_STATIS = dict(MODELS)
 
-_ORDER = [
-    k for k, spec in MODELS.items()
-    if spec.aktif
-    and not (spec.provider == "ollama" and not config.has_api_key("ollama"))
-]
+def _model_siap(k: str) -> bool:
+    """True bila entri katalog ini benar-benar bisa dipilih SEKARANG.
+
+    Model Ollama diperiksa SATU PER SATU: server hidup belum tentu modelnya
+    ada, dan katalog lokal bisa memuat lebih dari satu model (bagasai dan
+    bonsai-2:2b). Memakai has_api_key("ollama") di sini akan menampilkan
+    model yang belum di-`pull` atau menyembunyikan model yang sudah ada.
+    """
+    spec = MODELS[k]
+    if not spec.aktif:
+        return False
+    if spec.provider == "ollama":
+        return config.ollama_model_tersedia(spec.api_model)
+    return True
+
+
+_ORDER = [k for k in MODELS if _model_siap(k)]
 # "Siap" berarti BENAR-BENAR bisa dipilih sekarang, bukan sekadar tak ditunda:
 # model (API) yang kunci penyedianya kosong sama tak bisanya dipakai, dan
 # models._pastikan_aktif akan menolaknya juga. Menyaringnya di sini membuat
@@ -420,13 +453,19 @@ _AKTIF = _SIAP or [k for k in _ORDER if MODELS[k].aktif] or _ORDER
 
 
 def _alias_bawaan() -> str:
-    """Alias default: model siap pertama.
+    """Alias default: bagasai bila siap, lalu model NON-Ollama pertama.
 
     Bila `local/bagasai` sudah siap (server hidup dan model dibuat), ia yang
-    dipakai karena berada paling atas di MODELS. Bila belum, jangan
-    menjadikannya bawaan: model lokal yang belum dibuat akan membuat setiap
-    giliran gagal, jadi pakai opencode/* yang paling mungkin berjalan.
+    dipakai. Bila belum, utamakan opencode/* alih-alih model lokal lain:
+    bonsai-2:2b (vision 2B) bukan bawaan yang tepat untuk tugas agen
+    sehari-hari, dan model lokal yang belum dibuat akan membuat setiap
+    giliran gagal. Bonsai tetap menjadi cadangan bila tak ada pilihan lain.
     """
+    if "bagasai" in _SIAP:
+        return "bagasai"
+    for k in _SIAP:
+        if MODELS[k].provider != "ollama":
+            return k
     if _SIAP:
         return _SIAP[0]
     for k in _ORDER:
@@ -460,11 +499,7 @@ def _hitung_ulang_katalog() -> None:
             # Hanya opencode/* yang boleh dibuka kembali sinkron CLI;
             # entri (web) tetap di _DITUNDA sampai diminta pengguna.
             MODELS[k] = replace(spec, ditunda=False)
-    _ORDER = [
-        k for k, spec in MODELS.items()
-        if spec.aktif
-        and not (spec.provider == "ollama" and not config.has_api_key("ollama"))
-    ]
+    _ORDER = [k for k in MODELS if _model_siap(k)]
     _SIAP = [
         k for k in _ORDER
         if MODELS[k].aktif
@@ -681,8 +716,8 @@ def _sebut_yang_bisa_dipakai() -> str:
 def _pastikan_aktif(spec: ModelSpec) -> ModelSpec:
     """Tolak model yang belum boleh dipakai — dengan alasan, bukan sekadar 'gagal'.
 
-    Dua sebab penolakan: model sedang DITUNDA, atau model API tapi kunci
-    penyedianya kosong.
+    Tiga sebab penolakan: model sedang DITUNDA, model API tapi kunci
+    penyedianya kosong, atau model Ollama yang belum terpasang.
 
     Penolakannya di SINI, satu pintu untuk semua jalan masuk (/model, argumen
     baris perintah, tombol Telegram, preferensi tersimpan): kalau tiap
@@ -698,6 +733,22 @@ def _pastikan_aktif(spec: ModelSpec) -> ModelSpec:
             + _sebut_yang_bisa_dipakai()
             + " Entrinya tak dihapus, jadi ini bisa dibuka lagi kapan saja."
         )
+    if spec.provider == "ollama":
+        # Diperiksa per MODEL, bukan per penyedia: server bisa hidup tanpa
+        # model yang diminta (mis. bonsai belum di-pull), dan sebaliknya.
+        if not config.ollama_server_aktif():
+            raise ValueError(
+                f"Model {spec.label} butuh server Ollama di "
+                f"{config.OLLAMA_HOST} yang merespons. Jalankan "
+                "`ollama serve`, lalu pilih lagi."
+            )
+        if not config.ollama_model_tersedia(spec.api_model):
+            raise ValueError(
+                f"Model {spec.label} belum terpasang di Ollama "
+                f"(`{spec.api_model}` tidak ada di /api/tags). Pasang dengan "
+                f"`ollama pull {spec.api_model}`, atau pilih model lain "
+                "lewat /model."
+            )
     if spec.is_api and not config.has_api_key(spec.provider):
         env_name = config.api_key_env(spec.provider)
         # Diperiksa DI SINI, bukan saat giliran berjalan: kalau tidak, pengguna
@@ -731,10 +782,9 @@ def _pastikan_aktif(spec: ModelSpec) -> ModelSpec:
         if spec.provider == "ollama":
             raise ValueError(
                 f"Model {spec.label} butuh server Ollama di "
-                f"{config.OLLAMA_HOST} dan model `{config.OLLAMA_MODEL}` "
-                "yang sudah dibuat. Jalankan `ollama serve`, lalu "
-                "`python fine-tuning/scripts/buat_ollama.py "
-                "--gguf <file.gguf> --jalankan` (lihat fine-tuning/KAGGLE.md)."
+                f"{config.OLLAMA_HOST} dan model `{spec.api_model}` "
+                "yang sudah dibuat. Jalankan `ollama serve`, lalu pasang "
+                "modelnya (`ollama pull` atau lihat fine-tuning/KAGGLE.md)."
             )
         raise ValueError(
             f"Model {spec.label} lewat API NVIDIA dan butuh {env_name}, "
@@ -772,7 +822,10 @@ def cari(name: str) -> ModelSpec:
             return MODELS[_ORDER[idx]]
 
     for spec in MODELS.values():
-        if key in (spec.id.lower(), spec.label.lower(), spec.connector):
+        # api_model ikut dicocokkan supaya nama asli model lokal bisa
+        # diketik apa adanya, mis. `/model bonsai-2:2b`.
+        if key in (spec.id.lower(), spec.label.lower(),
+                   spec.api_model.lower(), spec.connector):
             return spec
 
     # Dulu ID tak dikenal yang memuat "/" diterima apa adanya supaya pengguna

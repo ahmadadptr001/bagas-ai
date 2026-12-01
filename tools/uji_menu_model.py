@@ -5,8 +5,8 @@ Jalankan: PYTHONIOENCODING=utf-8 python tools/uji_menu_model.py
 
 Yang dicek:
 1. pilihan_model_grup() mengembalikan kelompok berkategori: OpenCode CLI
-   (selalu), dan Model bawaan — free bila model `bagasai` sudah siap. AI Web
-   ditunda.
+   (selalu), dan Model bawaan — free bila minimal satu model Ollama
+   (`bagasai`/`bonsai-2:2b`) sudah siap. AI Web ditunda.
 2. Isi menu sama dengan daftar hidup `opencode models` (hanya
    opencode/*), dan nilai aliasnya tetap murni.
 3. Menu /model di UI Textual: prompt INLINE (bukan modal), pemisah kategori
@@ -46,23 +46,37 @@ def cek_grup():
     hidup = models.sinkron_model_opencode()
     grup = models.pilihan_model_grup()
     kategori = [k for k, _ in grup]
-    # `local/bagasai` hanya masuk katalog bila server Ollama hidup DAN model
-    # `bagasai` sudah dibuat. Uji ini harus lulus di kedua keadaan: mesin
-    # pengembang yang sudah punya model lokal, dan CI tanpa Ollama.
-    lokal_siap = config.has_api_key("ollama")
+    # Model Ollama hanya masuk katalog bila server hidup DAN modelnya sendiri
+    # sudah dibuat. Uji ini lulus di mesin dengan model lokal (bagasai /
+    # bonsai-2:2b) maupun CI tanpa Ollama.
+    lokal = [k for _, k, spec in models.catalog() if spec.provider == "ollama"]
+    bonsai_ada = config.ollama_model_tersedia("bonsai-2:2b")
     harap = ["OpenCode CLI — gratis, tanpa API key"]
-    if lokal_siap:
+    if lokal:
         harap.insert(0, "Model bawaan — free")
     assert kategori == harap, kategori
     choices = [v for _, options in grup for _, v in options]
     assert choices == models.pilihan_model()
-    if lokal_siap:
-        assert choices[0] == "bagasai", choices[:3]
-        assert models.cari("bagasai").id == "local/bagasai"
-        pilihan_opencode = choices[1:]
+    if lokal:
+        assert choices[:len(lokal)] == lokal, (choices[:3], lokal)
+        assert all(models.cari(k).provider == "ollama" for k in lokal)
+        pilihan_opencode = choices[len(lokal):]
     else:
         assert choices[0] == "big-pickle", choices[:3]
         pilihan_opencode = choices
+    if bonsai_ada:
+        assert "bonsai" in choices, choices
+        bos = models.cari("bonsai")
+        assert bos.id == "local/bonsai-2b"
+        assert bos.api_model == "bonsai-2:2b"
+        assert bos.multimodal
+        # TERUKUR: thinking bonsai WAJIB dimatikan lewat reasoning_effort;
+        # tanpa itu content kosong dan seluruh max_tokens habis di pikiran.
+        assert bos.extra_body_for(None) == {"reasoning_effort": "none"}, \
+            bos.extra_body_for(None)
+        assert "bonsai" in models.list_text()
+    if "bagasai" in lokal:
+        assert models.DEFAULT_ID == "local/bagasai", models.DEFAULT_ID
     assert all(models.cari(v).aktif for v in choices)
     assert all(models.cari(str(i)) == spec for i, _, spec in models.catalog())
     assert "ditunda" not in models.list_text().lower()
