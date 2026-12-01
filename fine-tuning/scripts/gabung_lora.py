@@ -50,6 +50,34 @@ def cek_ram(min_gb: float = 24.0) -> float | None:
     return psutil.virtual_memory().available / (1024**3)
 
 
+def peringatkan_torchao() -> None:
+    """Beri tahu bila torchao lama terpasang dan akan membuat PEFT gagal.
+
+    PEFT 0.20 memanggil ``is_torchao_available()`` saat memasang adapter dan
+    melempar ImportError bila versi torchao < 0.16, meskipun proyek ini tidak
+    memakai torchao (kuantisasi memakai bitsandbytes). Image Kaggle membawa
+    torchao 0.10, jadi beri petunjuk yang jelas sebelum traceback muncul.
+    """
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+    except ImportError:
+        return
+    try:
+        versi = version("torchao")
+    except PackageNotFoundError:
+        return
+    try:
+        mayor, minor = (int(bagian) for bagian in versi.split(".")[:2])
+    except ValueError:
+        return
+    if (mayor, minor) < (0, 16):
+        print(
+            f"[!] torchao {versi} terpasang dan tidak dipakai proyek ini. "
+            "PEFT 0.20+ akan gagal memuat adapter."
+        )
+        print("    Jalankan: pip uninstall -y torchao, lalu ulangi merge.")
+
+
 def main() -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -78,6 +106,8 @@ def main() -> int:
 
     if not ada_adapter:
         raise SystemExit(f"Adapter LoRA tidak lengkap di: {adapter}")
+
+    peringatkan_torchao()
 
     import torch
     import transformers
