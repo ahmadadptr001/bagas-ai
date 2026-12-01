@@ -423,10 +423,28 @@ def latih(cfg: dict, args, train_path: Path, eval_path: Path, output_dir: Path) 
     if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
         trainer_kwargs = {k: v for k, v in trainer_kwargs.items() if k in params}
 
+    class SFTTrainerFP32(SFTTrainer):
+        """SFTTrainer yang mengembalikan adapter QLoRA ke fp32.
+
+        TRL 1.17+ sengaja mengubah adapter QLoRA ke bf16 di __init__. Di T4
+        (AMP fp16) gradien bf16 tidak bisa di-unscale GradScaler. Cast ulang
+        setelah super().__init__(); optimizer baru dibuat saat train().
+        """
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            jumlah = 0
+            for _, param in self.model.named_parameters():
+                if param.requires_grad and param.dtype != torch.float32:
+                    param.data = param.data.to(torch.float32)
+                    jumlah += 1
+            if jumlah:
+                print(f"[i] {jumlah} param adapter dikembalikan ke float32")
+
     trainer = None
     for _ in range(4):
         try:
-            trainer = SFTTrainer(**trainer_kwargs)
+            trainer = SFTTrainerFP32(**trainer_kwargs)
             break
         except TypeError:
             for key in ("max_seq_length", "dataset_text_field", "processing_class", "tokenizer"):
